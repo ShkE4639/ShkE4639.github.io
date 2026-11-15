@@ -13,7 +13,7 @@ import { STEP, WORLD, PARAM_DEFS, defaultValues, sanitizeValues } from './config
 import { deriveParams, createState, step, elapsedSeconds } from './sim.js';
 import { createInput } from './input.js';
 import { createRecorder, recordTap } from './recorder.js';
-import { createRenderer } from './render.js';
+import { createRenderer, TITLE_BUTTON } from './render.js';
 import { createPanel } from './panel.js';
 import { loadJSON, saveJSON } from './storage.js';
 
@@ -24,7 +24,9 @@ const RETRY_DELAY_MS = 700; // クリア直後の連打でリトライしてし�
 
 const canvas = document.getElementById('game');
 const renderer = createRenderer(canvas);
-const input = createInput(canvas, renderer.toLogical, (tap) => renderer.addMarker(tap));
+// 画面の状態: 'title'(タイトル。後ろでデモが動く) → 'play'
+let mode = 'title';
+const input = createInput(canvas, renderer.toLogical, (tap) => { if (mode === 'play') renderer.addMarker(tap); });
 
 let values = sanitizeValues(loadJSON(KEY_PARAMS, defaultValues()));
 let p, state, rec;
@@ -71,6 +73,40 @@ function advance() {
   if (state.cleared) onCleared();
 }
 
+// ---- タイトル画面のデモ(本物の sim を、決まったタップで自動プレイさせる。見た目だけ) ----
+// 真下 → 左下(右上へ) → 真下 → 右下(左上へ) ... を繰り返し、何回か跳んだら最初から。
+const DEMO_DX = [-70, 0, 70, 0];   // 各ジャンプのタップ位置(キャラからのずれ)
+const DEMO_TAP_Y = 285;            // キャラの足元(約224)より下で、説明の板(330〜)より上
+const DEMO_JUMPS = 7;
+let demo = null;
+
+function newDemo() {
+  demo = { p: deriveParams({ ...values, useObstacles: 0, onlyBelowTap: 1 }), s: createState(), k: 0, wait: 0 };
+  renderer.snapCamera(0);
+}
+
+function demoStep() {
+  const { s, p } = demo;
+  let tap = null;
+  if (s.phase === 'ready') {
+    if (++demo.wait === 40) tap = { x: s.x, y: DEMO_TAP_Y };
+  } else if (s.falling && s.fallSteps === 4) {
+    const x = Math.min(WORLD.width, Math.max(0, s.x + DEMO_DX[demo.k % DEMO_DX.length]));
+    tap = { x, y: DEMO_TAP_Y };
+    demo.k++;
+  }
+  if (tap) renderer.addMarker(tap);
+  step(s, p, tap);
+  if (s.jumps >= DEMO_JUMPS && s.falling && s.fallSteps > 20) newDemo();
+}
+
+function startGame() {
+  mode = 'play';
+  newRun();
+  last = performance.now();
+  acc = 0;
+}
+
 // 固定タイムステップのループ
 let acc = 0;
 let last = performance.now();
@@ -78,15 +114,16 @@ const MAX_STEPS_PER_FRAME = 5; // 重い端末でも暴走しないための上�
 function frame(now) {
   const frameDt = Math.min(0.1, (now - last) / 1000);
   last = now;
+  const title = mode === 'title';
   if (!paused) {
     acc += frameDt;
     let n = 0;
-    while (acc >= STEP && n < MAX_STEPS_PER_FRAME) { advance(); acc -= STEP; n++; }
+    while (acc >= STEP && n < MAX_STEPS_PER_FRAME) { if (title) demoStep(); else advance(); acc -= STEP; n++; }
     if (n === MAX_STEPS_PER_FRAME) acc = 0;
   }
   if (result) result.canRetry = performance.now() - finishedAt > RETRY_DELAY_MS;
   renderer.draw({
-    state, p, alpha: acc / STEP, frameDt, result,
+    state: title ? demo.s : state, p: title ? demo.p : p, alpha: acc / STEP, frameDt, result: title ? null : result, title,
     showZones: values.showZones === 1,
     showMarkers: values.showTapMarker === 1,
     showWind: values.showWind === 1,
@@ -99,6 +136,10 @@ function frame(now) {
 const q = (n) => Math.round(n * 10) / 10;
 window.addEventListener('keydown', (e) => {
   if (e.repeat || paused) return;
+  if (mode === 'title') {
+    if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); startGame(); }
+    return;
+  }
   let dx = null;
   if (e.code === 'Space') dx = 0;
   else if (e.code === 'ArrowLeft' || e.code === 'KeyA') dx = (p.deadZone + p.maxZone) / 2;
@@ -117,6 +158,7 @@ createPanel({
       values = sanitizeValues(v);
       saveJSON(KEY_PARAMS, values);
       newRun();
+      newDemo();
       paused = false;
       last = performance.now();
     },
@@ -131,5 +173,14 @@ createPanel({
   },
 });
 
+// タイトル画面: スタートボタンを押したらゲーム開始
+canvas.addEventListener('pointerdown', (e) => {
+  if (mode !== 'title' || paused) return;
+  const pt = renderer.toLogical(e);
+  const b = TITLE_BUTTON;
+  if (pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h) startGame();
+});
+
 newRun();
+newDemo();
 requestAnimationFrame(frame);

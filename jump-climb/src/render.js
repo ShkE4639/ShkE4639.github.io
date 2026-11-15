@@ -28,6 +28,9 @@ function tiltLabel(tilt) {
   return `${tilt < 0 ? '左下' : '右下'}タップ → ${tilt < 0 ? '右上' : '左上'}へ ${Math.round(n * 100)}%`;
 }
 
+// タイトル画面のスタートボタン(論理座標)。main.js がタップ判定に使う。
+export const TITLE_BUTTON = { x: W / 2 - 100, y: 520, w: 200, h: 56 };
+
 export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d', { alpha: false });
   const markers = [];
@@ -205,16 +208,46 @@ export function createRenderer(canvas) {
     }
   }
 
+  // タップの衝撃: 指で隠れないよう、指の外側(半径26px〜)に広がる輪を2つと、放射状の短い線を出す。
+  //   IMPACT_MS の間に、ぱっと広がって消える。
+  const IMPACT_MS = 450;
+  const BURST_DIRS = Array.from({ length: 8 }, (_, i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)]);
   function drawMarkers(show) {
     if (!show) { markers.length = 0; return; }
     const now = performance.now();
     for (let i = markers.length - 1; i >= 0; i--) {
-      const age = now - markers[i].t;
-      if (age > 400) { markers.splice(i, 1); continue; }
-      ctx.strokeStyle = `rgba(255,255,255,${1 - age / 400})`;
-      ctx.lineWidth = 2;
+      const m = markers[i];
+      const age = now - m.t;
+      if (age > IMPACT_MS) { markers.splice(i, 1); continue; }
+      const p = age / IMPACT_MS;
+      const e = 1 - (1 - p) * (1 - p);              // 出だしが速い
+      // 外側の輪
+      ctx.strokeStyle = `rgba(255,255,255,${0.9 * (1 - p)})`;
+      ctx.lineWidth = 4 - 3 * p;
       ctx.beginPath();
-      ctx.arc(markers[i].x, markers[i].y, 8 + age * 0.05, 0, Math.PI * 2);
+      ctx.arc(m.x, m.y, 26 + e * 44, 0, Math.PI * 2);
+      ctx.stroke();
+      // 内側の輪(少し遅れて出る)
+      const p2 = Math.max(0, (age - 70) / (IMPACT_MS - 70));
+      if (p2 > 0) {
+        const e2 = 1 - (1 - p2) * (1 - p2);
+        ctx.strokeStyle = `rgba(255,213,74,${0.8 * (1 - p2)})`;
+        ctx.lineWidth = 3 - 2 * p2;
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, 20 + e2 * 28, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      // 放射状の線(指より外側から、外へ飛ぶ)
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = `rgba(255,255,255,${0.9 * (1 - p)})`;
+      ctx.lineWidth = 3 - 2 * p;
+      ctx.beginPath();
+      const r0 = 30 + e * 22;
+      const r1 = r0 + 14 * (1 - p);
+      for (const [dx, dy] of BURST_DIRS) {
+        ctx.moveTo(m.x + dx * r0, m.y + dy * r0);
+        ctx.lineTo(m.x + dx * r1, m.y + dy * r1);
+      }
       ctx.stroke();
     }
   }
@@ -333,6 +366,34 @@ export function createRenderer(canvas) {
     text('赤いブロック: 上昇中だけ当たる(落下中は通り抜け)', W / 2, y + 116, 12, '#ff9fb2', 'center');
   }
 
+  // タイトル画面: 後ろで自動プレイのデモが動く。暗くして、題名・説明・スタートボタンを重ねる。
+  function drawTitle() {
+    ctx.fillStyle = 'rgba(8,10,20,0.42)';
+    ctx.fillRect(0, 0, W, H);
+    text('JUMP CLIMB', W / 2, 120, 36, '#fff', 'center', true);
+    text('落下中にタップして、空中ジャンプで上へ', W / 2, 152, 14, '#cfd6e6', 'center');
+    // 操作説明の板
+    ctx.fillStyle = 'rgba(8,10,20,0.6)';
+    ctx.fillRect(24, 330, W - 48, 150);
+    text('あそびかた', W / 2, 356, 15, '#ffd54a', 'center', true);
+    text('キャラの下をタップすると、押されて跳ぶ', W / 2, 384, 15, '#fff', 'center', true);
+    text('左下をタップ → 右上へ', W / 2, 410, 14, '#fff', 'center');
+    text('右下をタップ → 左上へ', W / 2, 432, 14, '#fff', 'center');
+    text('落下に入ったら、もう一度タップ', W / 2, 462, 13, '#cfd6e6', 'center');
+    // スタートボタン(ゆっくり脈打つ)
+    const b = TITLE_BUTTON;
+    const pulse = 1 + Math.sin(performance.now() / 300) * 0.03;
+    ctx.save();
+    ctx.translate(b.x + b.w / 2, b.y + b.h / 2);
+    ctx.scale(pulse, pulse);
+    ctx.fillStyle = '#ffd54a';
+    ctx.beginPath();
+    ctx.roundRect(-b.w / 2, -b.h / 2, b.w, b.h, 14);
+    ctx.fill();
+    ctx.restore();
+    text('スタート', W / 2, b.y + b.h / 2 + 8, 22, '#1b1f2e', 'center', true);
+  }
+
   function drawResult(result) {
     ctx.fillStyle = 'rgba(8,10,20,0.78)';
     ctx.fillRect(0, 0, W, H);
@@ -347,7 +408,7 @@ export function createRenderer(canvas) {
   }
 
   // 1フレーム描く。alpha = 「次のステップまでどれだけ進んだか」(0〜1)で、動きを滑らかにする。
-  function draw({ state, p, alpha, frameDt, result, showZones, showMarkers, showWind }) {
+  function draw({ state, p, alpha, frameDt, result, showZones, showMarkers, showWind, title = false }) {
     const py = state.prevY + (state.y - state.prevY) * alpha;
     const px = state.prevX + (state.x - state.prevX) * alpha;
     camY += (py - camY) * (1 - Math.exp(-frameDt * 12)); // カメラはなめらかに追従
@@ -366,6 +427,7 @@ export function createRenderer(canvas) {
     drawMarkers(showMarkers);
     drawWind();
     drawRejects();
+    if (title) { drawTitle(); return; }
     drawHud(state, p);
     if (state.phase === 'ready') drawReady(state);
     if (result) drawResult(result);
