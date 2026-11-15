@@ -339,4 +339,24 @@ const values = { ...defaultValues(), useObstacles: 0 };
   console.log(`OK  ボットがゴールまで登れる: ${elapsedSeconds(s).toFixed(1)}秒, ${s.jumps}回のジャンプ(障害物なしの完璧は約10秒)`);
 }
 
+// 21. ジャンプの瞬間の情報(演出用): タップの位置と、斜めの強さが残る。先行入力でも、そのタップの位置になる
+{
+  const p = deriveParams(values);
+  const s = createState();
+  step(s, p, { x: 140, y: 420 }); // キャラ(x=180)の左下をタップ
+  assert.equal(s.jumpEvent.n, 1);
+  assert.equal(s.jumpEvent.tapX, 140);
+  assert.equal(s.jumpEvent.tapY, 420);
+  assert.equal(s.jumpEvent.x, 180);
+  assert.ok(s.jumpEvent.tilt < 0);
+  // 上昇中のタップ(先行入力)は、頂点で実行されるが、タップした位置が使われる
+  while (s.vy > p.g * STEP * 3) step(s, p, null);
+  step(s, p, { x: 300, y: 555 });
+  while (!s.falling) step(s, p, null);
+  assert.equal(s.jumpEvent.n, 2);
+  assert.equal(s.jumpEvent.tapX, 300);
+  assert.equal(s.jumpEvent.tapY, 555);
+  console.log('OK  ジャンプの情報(演出用)が、先行入力でも正しく残る');
+}
+
 console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);

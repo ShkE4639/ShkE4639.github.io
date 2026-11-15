@@ -90,6 +90,7 @@ export function createState() {
     lastJumpY: null,
     lastGain: null,      // 直前のジャンプからの上昇量(px)
     lastTilt: null,      // 直前のジャンプの斜めの強さ(-1〜+1)
+    jumpEvent: null,     // 直前のジャンプの情報(演出用)
     maxY: 0,
   };
 }
@@ -99,7 +100,7 @@ function canJump(s, p) {
 }
 
 // ジャンプする。tapX は「そのタップの横位置」。キャラとのずれで斜めの強さが決まる。
-function doJump(s, p, tapX) {
+function doJump(s, p, tapX, tapY) {
   if (!s.onGround) {
     s.lastLateness = s.fallSteps * STEP;
     s.latenessSum += s.lastLateness;
@@ -117,6 +118,8 @@ function doJump(s, p, tapX) {
   s.fallSteps = 0;
   s.pending = null;
   s.jumps++;
+  // 見た目用の情報。描画側が、ジャンプの瞬間に風の演出を出すために読む(ゲームの計算には使わない)
+  s.jumpEvent = { n: s.jumps, x: s.x, y: s.y, tapX, tapY, tilt };
 }
 
 // 障害物との当たり。呼ぶのは「上昇中」だけ(落下中は通り抜ける)。
@@ -164,9 +167,9 @@ export function step(s, p, tap) {
       s.startStep = s.step;
     }
     if (canJump(s, p)) {
-      doJump(s, p, tap.x);
+      doJump(s, p, tap.x, tap.y);
     } else if (!s.onGround && !s.falling) {
-      s.pending = { age: 0, x: tap.x }; // 上昇中のタップは先行入力として預かる
+      s.pending = { age: 0, x: tap.x, y: tap.y }; // 上昇中のタップは先行入力として預かる
     }
   }
 
@@ -190,7 +193,7 @@ export function step(s, p, tap) {
     if (!s.falling && s.vy <= EPS) {
       s.falling = true;
       s.fallSteps = 0;
-      if (s.pending && s.pending.age <= p.bufferSteps) doJump(s, p, s.pending.x); // 先行入力を実行
+      if (s.pending && s.pending.age <= p.bufferSteps) doJump(s, p, s.pending.x, s.pending.y); // 先行入力を実行
       s.pending = null;
     }
 

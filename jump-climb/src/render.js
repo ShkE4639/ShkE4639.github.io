@@ -31,6 +31,10 @@ function tiltLabel(tilt) {
 export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d', { alpha: false });
   const markers = [];
+  const winds = [];       // ジャンプの風の演出(見た目だけ)
+  let lastState = null;   // ゲームがやり直されたかの判定用
+  let lastJumpN = 0;      // 演出を出し終えたジャンプの通し番号
+  const WIND_MS = 300;
   let camY = 0;
 
   function resize() {
@@ -212,6 +216,60 @@ export function createRenderer(canvas) {
     }
   }
 
+  // ジャンプの風: 「タップした点に押されて跳ぶ」ことを見せる演出。
+  //   タップした側から足元へ向かって、細い線が数本流れる(斜めのときは、片側から吹く)。
+  //   タップが画面上でキャラより上でも、風は必ず下側から吹く。遠いタップでも、線はキャラの近く(120px以内)に出す
+  //   (指で隠れる場所ではなく、指とキャラの間に見えるようにするため)。
+  function spawnWind(ev) {
+    const cx = ev.x;
+    const cy = sy(ev.y);                          // キャラの足元の画面位置
+    const tx = ev.tapX;
+    const ty = Math.max(ev.tapY, cy + 40);        // 風は下側から
+    const vx = tx - cx;
+    const vy = ty - cy;
+    const dist = Math.hypot(vx, vy) || 1;
+    const len = Math.min(dist, 120);
+    const dx = -vx / dist;                        // 風が進む向き(タップ側 → キャラ)
+    const dy = -vy / dist;
+    winds.push({ t0: performance.now(), cx, cy, ox: cx - dx * len, oy: cy - dy * len, dx, dy, len });
+  }
+
+  function drawWind() {
+    const now = performance.now();
+    ctx.lineCap = 'round';
+    for (let i = winds.length - 1; i >= 0; i--) {
+      const w = winds[i];
+      const age = now - w.t0;
+      if (age > WIND_MS + 150) { winds.splice(i, 1); continue; }
+      // 足元の砂ぼこり(横に広がる輪)
+      const pu = Math.min(1, age / 260);
+      if (pu < 1) {
+        ctx.strokeStyle = `rgba(230,240,255,${0.45 * (1 - pu)})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(w.cx, w.cy, 8 + pu * 22, 3 + pu * 7, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      // 風の線(5本。少しずつ遅らせて流す)
+      for (let k = 0; k < 5; k++) {
+        const p = (age - k * 25) / WIND_MS;
+        if (p <= 0 || p >= 1) continue;
+        const e = 1 - (1 - p) * (1 - p);           // 出だしが速く、終わりがゆるやか
+        const off = (k - 2) * 8;                   // 進む向きに垂直な方向へ、並べる
+        const ox = w.ox - w.dy * off;
+        const oy = w.oy + w.dx * off;
+        const head = w.len * e;
+        const tail = Math.max(0, head - 22);
+        ctx.strokeStyle = `rgba(225,240,255,${0.85 * (1 - p)})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(ox + w.dx * tail, oy + w.dy * tail);
+        ctx.lineTo(ox + w.dx * head, oy + w.dy * head);
+        ctx.stroke();
+      }
+    }
+  }
+
   function drawHud(state, p) {
     text(`${elapsedSeconds(state).toFixed(2)} 秒`, 10, 24, 20, '#fff', 'left', true);
     text(`高さ ${Math.floor(state.y)} / ${p.stageHeight}`, 10, 44, 13);
@@ -253,12 +311,22 @@ export function createRenderer(canvas) {
   }
 
   // 1フレーム描く。alpha = 「次のステップまでどれだけ進んだか」(0〜1)で、動きを滑らかにする。
-  function draw({ state, p, alpha, frameDt, result, showZones, showMarkers }) {
+  function draw({ state, p, alpha, frameDt, result, showZones, showMarkers, showWind }) {
     const py = state.prevY + (state.y - state.prevY) * alpha;
     const px = state.prevX + (state.x - state.prevX) * alpha;
     camY += (py - camY) * (1 - Math.exp(-frameDt * 12)); // カメラはなめらかに追従
+
+    // 新しいジャンプがあれば、風の演出を出す(ゲームがやり直されたら、リセットする)
+    if (state !== lastState) { lastState = state; lastJumpN = 0; winds.length = 0; }
+    const ev = state.jumpEvent;
+    if (ev && ev.n !== lastJumpN) {
+      lastJumpN = ev.n;
+      if (showWind) spawnWind(ev);
+    }
+    if (!showWind) winds.length = 0;
     drawWorld(state, p, py, px, showZones);
     drawMarkers(showMarkers);
+    drawWind();
     drawHud(state, p);
     if (state.phase === 'ready') drawReady();
     if (result) drawResult(result);

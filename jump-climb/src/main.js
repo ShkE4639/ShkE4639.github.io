@@ -89,6 +89,7 @@ function frame(now) {
     state, p, alpha: acc / STEP, frameDt, result,
     showZones: values.showZones === 1,
     showMarkers: values.showTapMarker === 1,
+    showWind: values.showWind === 1,
   });
   requestAnimationFrame(frame);
 }
