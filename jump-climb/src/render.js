@@ -216,22 +216,11 @@ export function createRenderer(canvas) {
     }
   }
 
-  // ジャンプの風: 「タップした点に押されて跳ぶ」ことを見せる演出。
-  //   タップした側から足元へ向かって、細い線が数本流れる(斜めのときは、片側から吹く)。
-  //   タップが画面上でキャラより上でも、風は必ず下側から吹く。遠いタップでも、線はキャラの近く(120px以内)に出す
-  //   (指で隠れる場所ではなく、指とキャラの間に見えるようにするため)。
+  // ジャンプの風: キャラが地面(空気)を蹴って跳んだ、というジャンプの風を足元から出す演出。
+  //   タップ位置とは無関係。キャラの足元から下へ噴き出し、斜めのときは跳ぶ向きと反対側へ流れる。
+  //   風は出た場所(ステージ上の位置)に残るので、キャラが上へ跳ぶと下に取り残されて見える。
   function spawnWind(ev) {
-    const cx = ev.x;
-    const cy = sy(ev.y);                          // キャラの足元の画面位置
-    const tx = ev.tapX;
-    const ty = Math.max(ev.tapY, cy + 40);        // 風は下側から
-    const vx = tx - cx;
-    const vy = ty - cy;
-    const dist = Math.hypot(vx, vy) || 1;
-    const len = Math.min(dist, 120);
-    const dx = -vx / dist;                        // 風が進む向き(タップ側 → キャラ)
-    const dy = -vy / dist;
-    winds.push({ t0: performance.now(), cx, cy, ox: cx - dx * len, oy: cy - dy * len, dx, dy, len });
+    winds.push({ t0: performance.now(), wx: ev.x, wy: ev.y, tilt: ev.tilt });
   }
 
   function drawWind() {
@@ -241,30 +230,36 @@ export function createRenderer(canvas) {
       const w = winds[i];
       const age = now - w.t0;
       if (age > WIND_MS + 150) { winds.splice(i, 1); continue; }
+      const cx = w.wx;
+      const cy = sy(w.wy);                          // キャラの足元の画面位置
       // 足元の砂ぼこり(横に広がる輪)
       const pu = Math.min(1, age / 260);
       if (pu < 1) {
         ctx.strokeStyle = `rgba(230,240,255,${0.45 * (1 - pu)})`;
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.ellipse(w.cx, w.cy, 8 + pu * 22, 3 + pu * 7, 0, 0, Math.PI * 2);
+        ctx.ellipse(cx, cy, 8 + pu * 22, 3 + pu * 7, 0, 0, Math.PI * 2);
         ctx.stroke();
       }
-      // 風の線(5本。少しずつ遅らせて流す)
+      // 風の線(5本。足元の幅いっぱいに並べ、下へ噴き出す。斜めのときは跳ぶ向きと反対へ流れる)
+      const lean = w.tilt * 0.7;                    // 横への流れ(跳ぶ向きの逆)
+      const norm = Math.hypot(lean, 1);
+      const dx = lean / norm;
+      const dy = 1 / norm;                          // 下向き(画面のyは下が正)
       for (let k = 0; k < 5; k++) {
-        const p = (age - k * 25) / WIND_MS;
+        const p = (age - k * 20) / WIND_MS;
         if (p <= 0 || p >= 1) continue;
         const e = 1 - (1 - p) * (1 - p);           // 出だしが速く、終わりがゆるやか
-        const off = (k - 2) * 8;                   // 進む向きに垂直な方向へ、並べる
-        const ox = w.ox - w.dy * off;
-        const oy = w.oy + w.dx * off;
-        const head = w.len * e;
-        const tail = Math.max(0, head - 22);
+        const ox = cx + (k - 2) * 8;               // キャラの幅の中から出る
+        const oy = cy + 2;
+        const reach = 55 + (k % 2) * 15;           // 本数ごとに長さを変える
+        const head = reach * e;
+        const tail = Math.max(0, head - 24);
         ctx.strokeStyle = `rgba(225,240,255,${0.85 * (1 - p)})`;
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(ox + w.dx * tail, oy + w.dy * tail);
-        ctx.lineTo(ox + w.dx * head, oy + w.dy * head);
+        ctx.moveTo(ox + dx * tail, oy + dy * tail);
+        ctx.lineTo(ox + dx * head, oy + dy * head);
         ctx.stroke();
       }
     }
