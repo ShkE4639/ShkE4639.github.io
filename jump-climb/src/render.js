@@ -35,6 +35,9 @@ export function createRenderer(canvas) {
   let lastState = null;   // ゲームがやり直されたかの判定用
   let lastJumpN = 0;      // 演出を出し終えたジャンプの通し番号
   const WIND_MS = 300;
+  const rejects = [];     // 「上すぎて無視したタップ」の案内(見た目だけ)
+  let lastRejectN = 0;
+  const REJECT_MS = 800;
   let camY = 0;
 
   function resize() {
@@ -265,6 +268,27 @@ export function createRenderer(canvas) {
     }
   }
 
+  // 無視したタップ(足元より上)の案内: 赤い×と「下をタップ」を、その場所に一瞬出す。
+  function drawRejects() {
+    const now = performance.now();
+    for (let i = rejects.length - 1; i >= 0; i--) {
+      const r = rejects[i];
+      const age = now - r.t0;
+      if (age > REJECT_MS) { rejects.splice(i, 1); continue; }
+      const a = 1 - age / REJECT_MS;
+      ctx.strokeStyle = `rgba(255,110,110,${a})`;
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(r.x - 9, r.y - 9); ctx.lineTo(r.x + 9, r.y + 9);
+      ctx.moveTo(r.x + 9, r.y - 9); ctx.lineTo(r.x - 9, r.y + 9);
+      ctx.stroke();
+      ctx.globalAlpha = a;
+      text('↓ キャラの下をタップ', Math.min(W - 80, Math.max(80, r.x)), r.y + 32, 14, '#ff9a9a', 'center', true);
+      ctx.globalAlpha = 1;
+    }
+  }
+
   function drawHud(state, p) {
     text(`${elapsedSeconds(state).toFixed(2)} 秒`, 10, 24, 20, '#fff', 'left', true);
     text(`高さ ${Math.floor(state.y)} / ${p.stageHeight}`, 10, 44, 13);
@@ -282,9 +306,26 @@ export function createRenderer(canvas) {
     }
   }
 
-  function drawReady() {
+  // 地面にいるときの案内: キャラの真下で、輪と「↑」が点滅して「ここをタップ」と促す
+  function drawReady(state) {
+    const fx = state.x;
+    const fy = sy(0);
+    const pulse = (performance.now() % 1000) / 1000;      // 0〜1を繰り返す
+    const bob = Math.abs(pulse * 2 - 1) * 6;              // ↑を上下に少し動かす
+    ctx.strokeStyle = `rgba(255,213,74,${1 - pulse})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(fx, fy + 90, 16 + pulse * 22, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#ffd54a';
+    ctx.beginPath();
+    ctx.arc(fx, fy + 90, 8, 0, Math.PI * 2);
+    ctx.fill();
+    text('↑', fx, fy + 62 + bob, 26, '#ffd54a', 'center', true);
+    text('ここをタップ', fx, fy + 138, 16, '#ffd54a', 'center', true);
+
     const y = H * 0.62;
-    text('タップでスタート', W / 2, y, 22, '#fff', 'center', true);
+    text('キャラの下をタップでスタート', W / 2, y, 20, '#fff', 'center', true);
     text('落下に入ったら、もう一度タップ', W / 2, y + 28, 14, '#fff', 'center');
     text('真下=真上へ / 左下=右上へ / 右下=左上へ', W / 2, y + 50, 13, '#ffd54a', 'center');
     text('緑=いまタップ有効 / 橙=無効', W / 2, y + 72, 13, '#cfd6e6', 'center');
@@ -312,18 +353,21 @@ export function createRenderer(canvas) {
     camY += (py - camY) * (1 - Math.exp(-frameDt * 12)); // カメラはなめらかに追従
 
     // 新しいジャンプがあれば、風の演出を出す(ゲームがやり直されたら、リセットする)
-    if (state !== lastState) { lastState = state; lastJumpN = 0; winds.length = 0; }
+    if (state !== lastState) { lastState = state; lastJumpN = 0; lastRejectN = 0; winds.length = 0; rejects.length = 0; }
     const ev = state.jumpEvent;
     if (ev && ev.n !== lastJumpN) {
       lastJumpN = ev.n;
       if (showWind) spawnWind(ev);
     }
     if (!showWind) winds.length = 0;
+    const rj = state.rejectEvent;
+    if (rj && rj.n !== lastRejectN) { lastRejectN = rj.n; rejects.push({ t0: performance.now(), x: rj.x, y: rj.y }); }
     drawWorld(state, p, py, px, showZones);
     drawMarkers(showMarkers);
     drawWind();
+    drawRejects();
     drawHud(state, p);
-    if (state.phase === 'ready') drawReady();
+    if (state.phase === 'ready') drawReady(state);
     if (result) drawResult(result);
   }
 

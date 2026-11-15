@@ -38,6 +38,9 @@ export function deriveParams(values) {
     // 左右の境界線(キャラはこの内側だけ動ける。線より外側のタップは最大の斜め)
     lineL: values.wallInset,
     lineR: WORLD.width - values.wallInset,
+    // 「下だけタップ有効」: キャラの足元の画面位置(これより上のタップは無視する)。1=有効
+    onlyBelow: values.onlyBelowTap === 1,
+    tapLineY: WORLD.height * WORLD.playerScreenYRatio,
     // 障害物(ステージの高さより上にあるものは使わない)
     obstacles: values.useObstacles === 1
       ? buildObstacles(values.wallInset, WORLD.width - values.wallInset).filter((o) => o.y < values.stageHeight)
@@ -91,6 +94,8 @@ export function createState() {
     lastGain: null,      // 直前のジャンプからの上昇量(px)
     lastTilt: null,      // 直前のジャンプの斜めの強さ(-1〜+1)
     jumpEvent: null,     // 直前のジャンプの情報(演出用)
+    rejects: 0,          // 「上すぎて無視したタップ」の回数
+    rejectEvent: null,   // 直前に無視したタップ { n, x, y }(演出用)
     maxY: 0,
   };
 }
@@ -151,7 +156,7 @@ function collideObstacles(s, p) {
   }
 }
 
-// 1ステップ(1/60秒)進める。tap は { x, y } か null。(y は今は使わない)
+// 1ステップ(1/60秒)進める。tap は { x, y } か null。(y は「下だけ有効」の判定に使う。画面の論理座標)
 export function step(s, p, tap) {
   if (s.cleared) return;
   s.step++;
@@ -160,7 +165,12 @@ export function step(s, p, tap) {
   if (s.falling) s.fallSteps++;
   if (s.pending) s.pending.age++;
 
-  // 1. 入力
+  // 1. 入力(「下だけ有効」のとき、足元より上のタップは無視する。スタートにもならない)
+  if (tap && p.onlyBelow && tap.y < p.tapLineY) {
+    s.rejects++;
+    s.rejectEvent = { n: s.rejects, x: tap.x, y: tap.y };
+    tap = null;
+  }
   if (tap) {
     if (s.phase === 'ready') {
       s.phase = 'running';

@@ -359,4 +359,34 @@ const values = { ...defaultValues(), useObstacles: 0 };
   console.log('OK  ジャンプの情報(演出用)が、先行入力でも正しく残る');
 }
 
+// 22. 「下だけタップ有効」: 足元より上のタップは無視(スタートにもならない)。OFFならどこでも有効
+{
+  const p = deriveParams(values);
+  const lineY = WORLD.height * WORLD.playerScreenYRatio;
+  const s = createState();
+  step(s, p, { x: 180, y: lineY - 50 }); // キャラより上
+  assert.equal(s.phase, 'ready');
+  assert.equal(s.jumps, 0);
+  assert.equal(s.rejects, 1);
+  assert.deepEqual(s.rejectEvent, { n: 1, x: 180, y: lineY - 50 });
+  step(s, p, { x: 180, y: lineY + 50 }); // 下
+  assert.equal(s.jumps, 1);
+  // 上昇中の「上すぎるタップ」は、先行入力にも貯めない
+  step(s, p, { x: 180, y: lineY - 10 });
+  assert.equal(s.pending, null);
+  assert.equal(s.rejects, 2);
+  // OFFなら、上でも跳ぶ
+  const off = deriveParams({ ...values, onlyBelowTap: 0 });
+  const s2 = createState();
+  step(s2, off, { x: 180, y: lineY - 50 });
+  assert.equal(s2.jumps, 1);
+  assert.equal(s2.rejects, 0);
+  // 再生しても結果が同じ(無視したタップもログに入る)
+  const taps = [{ s: 1, x: 180, y: lineY - 50 }, { s: 2, x: 180, y: lineY + 50 }];
+  const r = runLog(p, taps, 300);
+  assert.equal(r.jumps, 1);
+  assert.equal(r.rejects, 1);
+  console.log('OK  下だけタップ有効: 上のタップは無視され、先行入力にもならない。OFFなら跳ぶ');
+}
+
 console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);
