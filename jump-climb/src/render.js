@@ -3,6 +3,7 @@
 
 import { WORLD } from './config.js';
 import { elapsedSeconds } from './sim.js';
+import { TUTORIAL } from './demo.js';
 
 const W = WORLD.width;
 const H = WORLD.height;
@@ -29,7 +30,14 @@ function tiltLabel(tilt) {
 }
 
 // タイトル画面のスタートボタン(論理座標)。main.js がタップ判定に使う。
-export const TITLE_BUTTON = { x: W / 2 - 100, y: 520, w: 200, h: 56 };
+// ボタンの位置(論理座標)。main.js がタップ判定に使う。
+export const BUTTONS = {
+  practice: { x: W / 2 - 100, y: 392, w: 200, h: 56 },   // タイトル: 練習
+  start:    { x: W / 2 - 100, y: 466, w: 200, h: 56 },   // タイトル: スタート
+  next:     { x: W / 2 - 100, y: 520, w: 200, h: 56 },   // 説明画面: 次へ
+  skip:     { x: W / 2 - 80,  y: 590, w: 160, h: 30 },   // 説明画面: とばす
+  toStart:  { x: W / 2 - 100, y: 456, w: 200, h: 50 },   // 練習クリア後: 本番へ
+};
 
 export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -322,6 +330,25 @@ export function createRenderer(canvas) {
     }
   }
 
+  // 練習モードの補助表示(出すかどうかは assist.js が決める。ここは描くだけ)
+  function drawAssist(a, state, p, showMsg = true) {
+    if (!a) return;
+    if (a.wall) {                                    // 壁の外側の帯を点滅
+      const k = 0.2 + 0.18 * Math.sin(performance.now() / 160);
+      ctx.fillStyle = `rgba(255,213,74,${k})`;
+      if (a.wall === 'L') ctx.fillRect(0, 0, p.lineL, H);
+      else ctx.fillRect(p.lineR, 0, W - p.lineR, H);
+    }
+    if (a.ring) drawTapHint(state.x, sy(state.y), '今タップ!');
+    if (a.msg && showMsg) {                          // 一言(説明画面のデモでは、文章が別にあるので出さない)
+      ctx.fillStyle = 'rgba(8,10,20,0.78)';
+      ctx.beginPath();
+      ctx.roundRect(20, H * 0.62 - 26, W - 40, 40, 10);
+      ctx.fill();
+      text(a.msg, W / 2, H * 0.62 + 1, 16, '#ffd54a', 'center', true);
+    }
+  }
+
   function drawHud(state, p) {
     text(`${elapsedSeconds(state).toFixed(2)} 秒`, 10, 24, 20, '#fff', 'left', true);
     text(`高さ ${Math.floor(state.y)} / ${p.stageHeight}`, 10, 44, 13);
@@ -340,9 +367,8 @@ export function createRenderer(canvas) {
   }
 
   // 地面にいるときの案内: キャラの真下で、輪と「↑」が点滅して「ここをタップ」と促す
-  function drawReady(state) {
-    const fx = state.x;
-    const fy = sy(0);
+  // 「ここをタップ」の案内(キャラの下で、輪と↑が点滅する)。地面での案内と、練習の「今タップ!」で共通。
+  function drawTapHint(fx, fy, label) {
     const pulse = (performance.now() % 1000) / 1000;      // 0〜1を繰り返す
     const bob = Math.abs(pulse * 2 - 1) * 6;              // ↑を上下に少し動かす
     ctx.strokeStyle = `rgba(255,213,74,${1 - pulse})`;
@@ -355,7 +381,11 @@ export function createRenderer(canvas) {
     ctx.arc(fx, fy + 90, 8, 0, Math.PI * 2);
     ctx.fill();
     text('↑', fx, fy + 62 + bob, 26, '#ffd54a', 'center', true);
-    text('ここをタップ', fx, fy + 138, 16, '#ffd54a', 'center', true);
+    text(label, fx, fy + 138, 16, '#ffd54a', 'center', true);
+  }
+
+  function drawReady(state) {
+    drawTapHint(state.x, sy(0), 'ここをタップ');
 
     const y = H * 0.62;
     text('キャラの下をタップでスタート', W / 2, y, 20, '#fff', 'center', true);
@@ -366,49 +396,70 @@ export function createRenderer(canvas) {
     text('赤いブロック: 上昇中だけ当たる(落下中は通り抜け)', W / 2, y + 116, 12, '#ff9fb2', 'center');
   }
 
-  // タイトル画面: 後ろで自動プレイのデモが動く。暗くして、題名・説明・スタートボタンを重ねる。
-  function drawTitle() {
+  // ボタン。primary=true は黄色の塗り(おすすめ)、false は枠だけ。
+  function drawButton(b, label, primary) {
+    const pulse = primary ? 1 + Math.sin(performance.now() / 300) * 0.03 : 1; // おすすめだけ、ゆっくり脈打つ
+    ctx.save();
+    ctx.translate(b.x + b.w / 2, b.y + b.h / 2);
+    ctx.scale(pulse, pulse);
+    ctx.beginPath();
+    ctx.roundRect(-b.w / 2, -b.h / 2, b.w, b.h, 14);
+    if (primary) {
+      ctx.fillStyle = '#ffd54a';
+      ctx.fill();
+    } else {
+      ctx.fillStyle = 'rgba(8,10,20,0.6)';
+      ctx.fill();
+      ctx.strokeStyle = '#ffd54a';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    ctx.restore();
+    text(label, b.x + b.w / 2, b.y + b.h / 2 + 8, 22, primary ? '#1b1f2e' : '#ffd54a', 'center', true);
+  }
+
+  // タイトル画面: 後ろで自動プレイのデモが動く。初めて(practiced=false)は「練習」を、2回目以降は「スタート」を目立たせる。
+  function drawTitle(practiced) {
     ctx.fillStyle = 'rgba(8,10,20,0.42)';
     ctx.fillRect(0, 0, W, H);
     text('JUMP CLIMB', W / 2, 120, 36, '#fff', 'center', true);
     text('落下中にタップして、空中ジャンプで上へ', W / 2, 152, 14, '#cfd6e6', 'center');
-    // 操作説明の板
-    ctx.fillStyle = 'rgba(8,10,20,0.6)';
-    ctx.fillRect(24, 330, W - 48, 150);
-    text('あそびかた', W / 2, 356, 15, '#ffd54a', 'center', true);
-    text('キャラの下をタップすると、押されて跳ぶ', W / 2, 384, 15, '#fff', 'center', true);
-    text('左下をタップ → 右上へ', W / 2, 410, 14, '#fff', 'center');
-    text('右下をタップ → 左上へ', W / 2, 432, 14, '#fff', 'center');
-    text('落下に入ったら、もう一度タップ', W / 2, 462, 13, '#cfd6e6', 'center');
-    // スタートボタン(ゆっくり脈打つ)
-    const b = TITLE_BUTTON;
-    const pulse = 1 + Math.sin(performance.now() / 300) * 0.03;
-    ctx.save();
-    ctx.translate(b.x + b.w / 2, b.y + b.h / 2);
-    ctx.scale(pulse, pulse);
-    ctx.fillStyle = '#ffd54a';
-    ctx.beginPath();
-    ctx.roundRect(-b.w / 2, -b.h / 2, b.w, b.h, 14);
-    ctx.fill();
-    ctx.restore();
-    text('スタート', W / 2, b.y + b.h / 2 + 8, 22, '#1b1f2e', 'center', true);
+    drawButton(BUTTONS.practice, '練習', !practiced);
+    drawButton(BUTTONS.start, 'スタート', practiced);
+    if (!practiced) text('はじめての方は「練習」から', W / 2, 560, 14, '#ffd54a', 'center', true);
+  }
+
+  // 説明画面: 後ろで、その場面のデモが動く。下に説明と「次へ」。
+  function drawTutorial(step) {
+    const t = TUTORIAL[step];
+    ctx.fillStyle = 'rgba(8,10,20,0.35)';
+    ctx.fillRect(0, 0, W, H);
+    text(`${step + 1} / ${TUTORIAL.length}`, W / 2, 62, 13, '#cfd6e6', 'center');
+    text(t.title, W / 2, 98, 22, '#fff', 'center', true);
+    ctx.fillStyle = 'rgba(8,10,20,0.72)';
+    ctx.fillRect(24, 384, W - 48, 122);
+    t.lines.forEach((line, i) => text(line, W / 2, 412 + i * 28, 16, '#fff', 'center', i === 0));
+    drawButton(BUTTONS.next, step === TUTORIAL.length - 1 ? '練習する' : '次へ', true);
+    text('とばして練習へ', W / 2, BUTTONS.skip.y + 20, 14, '#cfd6e6', 'center');
   }
 
   function drawResult(result) {
     ctx.fillStyle = 'rgba(8,10,20,0.78)';
     ctx.fillRect(0, 0, W, H);
     const x = W / 2;
-    text('CLEAR!', x, 190, 34, '#ffd54a', 'center', true);
+    text(result.practice ? '練習クリア!' : 'CLEAR!', x, 190, 34, '#ffd54a', 'center', true);
     text(`タイム ${result.time.toFixed(2)} 秒`, x, 240, 24, '#fff', 'center', true);
-    text(result.isBest ? 'ベスト更新!' : `ベスト ${result.best.toFixed(2)} 秒`, x, 270, 15, '#ffd54a', 'center');
+    if (result.practice) text('練習では、ベストは記録されません', x, 270, 14, '#cfd6e6', 'center');
+    else text(result.isBest ? 'ベスト更新!' : `ベスト ${result.best.toFixed(2)} 秒`, x, 270, 15, '#ffd54a', 'center');
     text(`ジャンプ ${result.jumps} 回`, x, 310, 15, '#fff', 'center');
     text(`平均タップ遅れ ${result.avgLateMs}ms`, x, 334, 15, latenessColor(result.avgLateMs), 'center');
     text('(100ms以内ならリズム良好)', x, 354, 12, '#cfd6e6', 'center');
     if (result.canRetry) text('タップでリトライ', x, 420, 20, '#fff', 'center', true);
+    if (result.practice && result.canRetry) drawButton(BUTTONS.toStart, '本番へ', true);
   }
 
   // 1フレーム描く。alpha = 「次のステップまでどれだけ進んだか」(0〜1)で、動きを滑らかにする。
-  function draw({ state, p, alpha, frameDt, result, showZones, showMarkers, showWind, title = false }) {
+  function draw({ state, p, alpha, frameDt, result, showZones, showMarkers, showWind, overlay = null, assist = null }) {
     const py = state.prevY + (state.y - state.prevY) * alpha;
     const px = state.prevX + (state.x - state.prevX) * alpha;
     camY += (py - camY) * (1 - Math.exp(-frameDt * 12)); // カメラはなめらかに追従
@@ -424,10 +475,15 @@ export function createRenderer(canvas) {
     const rj = state.rejectEvent;
     if (rj && rj.n !== lastRejectN) { lastRejectN = rj.n; rejects.push({ t0: performance.now(), x: rj.x, y: rj.y }); }
     drawWorld(state, p, py, px, showZones);
-    drawMarkers(showMarkers);
+    drawMarkers(showMarkers || overlay !== null); // タイトル・説明のデモでは、タップの衝撃を必ず見せる
     drawWind();
     drawRejects();
-    if (title) { drawTitle(); return; }
+    drawAssist(assist, state, p, overlay === null);
+    if (overlay) {
+      if (overlay.type === 'title') drawTitle(overlay.practiced);
+      else drawTutorial(overlay.step);
+      return;
+    }
     drawHud(state, p);
     if (state.phase === 'ready') drawReady(state);
     if (result) drawResult(result);

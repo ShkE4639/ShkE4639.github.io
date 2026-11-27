@@ -5,6 +5,8 @@
 //   recorder.js 入力ログを記録
 //   render.js   描画
 //   panel.js    調整パネル
+//   demo.js     タイトル・説明画面の自動プレイ
+//   assist.js   練習モードの補助表示の判定
 //
 // 流れ: 毎フレーム「経過時間ぶんだけ」sim を1/60秒ずつ進める → 描画。
 //       画面が120Hzでも30fpsでも、sim が進む量は同じ(結果がぶれない)。
@@ -13,29 +15,42 @@ import { STEP, WORLD, PARAM_DEFS, defaultValues, sanitizeValues } from './config
 import { deriveParams, createState, step, elapsedSeconds } from './sim.js';
 import { createInput } from './input.js';
 import { createRecorder, recordTap } from './recorder.js';
-import { createRenderer, TITLE_BUTTON } from './render.js';
+import { createRenderer, BUTTONS } from './render.js';
+import { createDemo, demoStep, TUTORIAL } from './demo.js';
+import { createAssist, updateAssist } from './assist.js';
 import { createPanel } from './panel.js';
 import { loadJSON, saveJSON } from './storage.js';
 
 const KEY_PARAMS = 'jc.params.v1';
 const KEY_LASTLOG = 'jc.lastlog.v1';
 const KEY_BEST = 'jc.best.v1:';
+const KEY_PRACTICED = 'jc.practiced.v1'; // 練習を一度やったか(タイトルで目立たせるボタンを変える)
+const PRACTICE_HEIGHT = 1500;            // 練習のステージの高さ(本番より短い)
 const RETRY_DELAY_MS = 700; // クリア直後の連打でリトライしてしまわないための待ち
 
 const canvas = document.getElementById('game');
 const renderer = createRenderer(canvas);
-// 画面の状態: 'title'(タイトル。後ろでデモが動く) → 'play'
+// 画面の状態:
+//   'title'    タイトル(後ろでデモが動く)
+//   'tutorial' 説明画面(1つずつ。後ろでその場面のデモが動く)
+//   'practice' 練習(補助表示つき。ベストは記録しない)
+//   'play'     本番(補助表示なし)
 let mode = 'title';
-const input = createInput(canvas, renderer.toLogical, (tap) => { if (mode === 'play') renderer.addMarker(tap); });
+let tutStep = 0;
+const isPlaying = () => mode === 'practice' || mode === 'play';
+const input = createInput(canvas, renderer.toLogical, (tap) => { if (isPlaying()) renderer.addMarker(tap); });
 
 let values = sanitizeValues(loadJSON(KEY_PARAMS, defaultValues()));
-let p, state, rec;
+let p, state, rec, assist;
+let practiced = loadJSON(KEY_PRACTICED, false) === true;
 let result = null;
 let finishedAt = 0;
 let paused = false;
 
 function newRun() {
-  p = deriveParams(values);
+  const practice = mode === 'practice';
+  p = deriveParams(practice ? { ...values, stageHeight: Math.min(values.stageHeight, PRACTICE_HEIGHT) } : values);
+  assist = practice ? createAssist({ ring: true, land: true, wall: true }) : null; // 補助表示は練習だけ
   state = createState();
   rec = createRecorder(values);
   result = null;
@@ -45,16 +60,18 @@ function newRun() {
 
 function onCleared() {
   const time = elapsedSeconds(state);
+  const practice = mode === 'practice';
   const bestKey = KEY_BEST + JSON.stringify(values); // 設定ごとにベストを分ける
-  const prev = loadJSON(bestKey, null);
-  const isBest = prev === null || time < prev;
+  const prev = practice ? null : loadJSON(bestKey, null);
+  const isBest = !practice && (prev === null || time < prev);
   if (isBest) saveJSON(bestKey, time);
-  saveJSON(KEY_LASTLOG, rec);
+  if (!practice) saveJSON(KEY_LASTLOG, rec); // 練習は、ベストもログも記録しない
   finishedAt = performance.now();
   result = {
     time,
     best: isBest ? time : prev,
     isBest,
+    practice,
     jumps: state.jumps,
     avgLateMs: state.latenessCount ? Math.round((state.latenessSum / state.latenessCount) * 1000) : 0,
     canRetry: false,
@@ -70,41 +87,62 @@ function advance() {
   }
   if (tap) recordTap(rec, state.step, tap); // 「いまのステップ番号」で記録
   step(state, p, tap);
+  if (assist) updateAssist(assist, state, p);
   if (state.cleared) onCleared();
 }
 
-// ---- タイトル画面のデモ(本物の sim を、決まったタップで自動プレイさせる。見た目だけ) ----
-// 真下 → 左下(右上へ) → 真下 → 右下(左上へ) ... を繰り返し、何回か跳んだら最初から。
-const DEMO_DX = [-70, 0, 70, 0];   // 各ジャンプのタップ位置(キャラからのずれ)
-const DEMO_TAP_Y = 285;            // キャラの足元(約224)より下で、説明の板(330〜)より上
-const DEMO_JUMPS = 7;
+// ---- タイトル・説明画面のデモ(demo.js。本物の sim を決まったタップで動かす。見た目だけ) ----
 let demo = null;
 
 function newDemo() {
-  demo = { p: deriveParams({ ...values, useObstacles: 0, onlyBelowTap: 1 }), s: createState(), k: 0, wait: 0 };
+  const kind = mode === 'tutorial' ? TUTORIAL[tutStep].kind : 'side'; // タイトルでは、斜めのデモ
+  demo = createDemo(values, kind);
   renderer.snapCamera(0);
 }
 
-function demoStep() {
-  const { s, p } = demo;
-  let tap = null;
-  if (s.phase === 'ready') {
-    if (++demo.wait === 40) tap = { x: s.x, y: DEMO_TAP_Y };
-  } else if (s.falling && s.fallSteps === 4) {
-    const x = Math.min(WORLD.width, Math.max(0, s.x + DEMO_DX[demo.k % DEMO_DX.length]));
-    tap = { x, y: DEMO_TAP_Y };
-    demo.k++;
-  }
+function advanceDemo() {
+  const tap = demoStep(demo);
   if (tap) renderer.addMarker(tap);
-  step(s, p, tap);
-  if (s.jumps >= DEMO_JUMPS && s.falling && s.fallSteps > 20) newDemo();
+  if (demo.done) newDemo();
 }
 
-function startGame() {
+// ---- 画面の切り替え ----
+function resetTiming() { last = performance.now(); acc = 0; }
+
+function startGame() {            // 本番
   mode = 'play';
   newRun();
-  last = performance.now();
-  acc = 0;
+  resetTiming();
+}
+
+function startTutorial() {        // 説明画面(最初の1枚目から)
+  mode = 'tutorial';
+  tutStep = 0;
+  input.clear();
+  newDemo();
+  resetTiming();
+}
+
+function nextTutorial() {
+  tutStep++;
+  if (tutStep >= TUTORIAL.length) { startPractice(); return; }
+  input.clear();
+  newDemo();
+}
+
+function startPractice() {        // 練習(自由に遊べる。補助表示つき)
+  mode = 'practice';
+  practiced = true;
+  saveJSON(KEY_PRACTICED, true);
+  newRun();
+  resetTiming();
+}
+
+function showTitle() {
+  mode = 'title';
+  input.clear();
+  newDemo();
+  resetTiming();
 }
 
 // 固定タイムステップのループ
@@ -114,16 +152,18 @@ const MAX_STEPS_PER_FRAME = 5; // 重い端末でも暴走しないための上�
 function frame(now) {
   const frameDt = Math.min(0.1, (now - last) / 1000);
   last = now;
-  const title = mode === 'title';
+  const inDemo = !isPlaying();
   if (!paused) {
     acc += frameDt;
     let n = 0;
-    while (acc >= STEP && n < MAX_STEPS_PER_FRAME) { if (title) demoStep(); else advance(); acc -= STEP; n++; }
+    while (acc >= STEP && n < MAX_STEPS_PER_FRAME) { if (inDemo) advanceDemo(); else advance(); acc -= STEP; n++; }
     if (n === MAX_STEPS_PER_FRAME) acc = 0;
   }
   if (result) result.canRetry = performance.now() - finishedAt > RETRY_DELAY_MS;
   renderer.draw({
-    state: title ? demo.s : state, p: title ? demo.p : p, alpha: acc / STEP, frameDt, result: title ? null : result, title,
+    state: inDemo ? demo.s : state, p: inDemo ? demo.p : p, alpha: acc / STEP, frameDt, result: inDemo ? null : result,
+    overlay: mode === 'title' ? { type: 'title', practiced } : mode === 'tutorial' ? { type: 'tutorial', step: tutStep } : null,
+    assist: inDemo ? demo.assist : assist,
     showZones: values.showZones === 1,
     showMarkers: values.showTapMarker === 1,
     showWind: values.showWind === 1,
@@ -137,7 +177,11 @@ const q = (n) => Math.round(n * 10) / 10;
 window.addEventListener('keydown', (e) => {
   if (e.repeat || paused) return;
   if (mode === 'title') {
-    if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); startGame(); }
+    if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); if (practiced) startGame(); else startTutorial(); }
+    return;
+  }
+  if (mode === 'tutorial') {
+    if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); nextTutorial(); }
     return;
   }
   let dx = null;
@@ -163,6 +207,7 @@ createPanel({
       last = performance.now();
     },
   },
+  onTitle() { showTitle(); },
   async onCopyLog() {
     try {
       await navigator.clipboard.writeText(JSON.stringify(loadJSON(KEY_LASTLOG, null)));
@@ -173,12 +218,20 @@ createPanel({
   },
 });
 
-// タイトル画面: スタートボタンを押したらゲーム開始
+// ボタンのタップ判定(タイトル・説明画面・練習クリア後)
 canvas.addEventListener('pointerdown', (e) => {
-  if (mode !== 'title' || paused) return;
+  if (paused) return;
   const pt = renderer.toLogical(e);
-  const b = TITLE_BUTTON;
-  if (pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h) startGame();
+  const hit = (b) => pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h;
+  if (mode === 'title') {
+    if (hit(BUTTONS.practice)) startTutorial();
+    else if (hit(BUTTONS.start)) startGame();
+  } else if (mode === 'tutorial') {
+    if (hit(BUTTONS.next)) nextTutorial();
+    else if (hit(BUTTONS.skip)) startPractice();
+  } else if (mode === 'practice' && result && result.canRetry && hit(BUTTONS.toStart)) {
+    startGame();
+  }
 });
 
 newRun();

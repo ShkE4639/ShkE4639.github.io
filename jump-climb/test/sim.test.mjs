@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import { STEP, WORLD, PARAM_DEFS, defaultValues, sanitizeValues } from '../src/config.js';
 import { deriveParams, tiltFromDx, createState, step, runLog, elapsedSeconds } from '../src/sim.js';
 import { OBSTACLES, buildObstacles } from '../src/stage.js';
+import { createAssist, updateAssist, ASSIST, MSG_LAND } from '../src/assist.js';
+import { createDemo, demoStep, TUTORIAL } from '../src/demo.js';
 
 const TAP = { x: 180, y: 400 }; // キャラの真下(キャラの初期位置は x=180)
 
@@ -387,6 +389,86 @@ const values = { ...defaultValues(), useObstacles: 0 };
   assert.equal(r.jumps, 1);
   assert.equal(r.rejects, 1);
   console.log('OK  下だけタップ有効: 上のタップは無視され、先行入力にもならない。OFFなら跳ぶ');
+}
+
+// 23. デモ台本: どの種類も、最後まで進んで done になる(無限に続かない)。見せたい動きが実際に起きる
+{
+  const run = (kind, onStep) => {
+    const d = createDemo(values, kind);
+    let n = 0;
+    while (!d.done && n < 60 * 60) { demoStep(d); onStep && onStep(d); n++; }
+    assert.ok(d.done, `${kind}: デモが終わらない`);
+    return d;
+  };
+  const tap = run('tap');
+  assert.equal(tap.s.jumps, 1);
+  assert.ok(tap.s.onGround);
+  const chain = (() => { let ring = false; const d = run('chain', (x) => { if (x.assist.ring) ring = true; }); d.ring = ring; return d; })();
+  assert.ok(chain.s.jumps >= 7 && chain.ring, '連打のデモで、輪が出る');
+  let sawLeft = false; let sawRight = false;
+  const side = run('side', (d) => { if (d.s.vx > 0) sawRight = true; if (d.s.vx < 0) sawLeft = true; });
+  assert.ok(sawLeft && sawRight, '斜めのデモで、左右両方に跳ぶ');
+  let wallHint = null; let hitWall = false;
+  const wall = run('wall', (d) => { if (d.s.x >= d.p.xMax - 0.5) hitWall = true; if (d.assist.wall) wallHint = d.assist.wall; });
+  assert.ok(hitWall, '壁のデモで、右の壁まで行く');
+  assert.equal(wallHint, 'R', '壁のデモで、壁の案内が出る');
+  assert.ok(wall.s.x < wall.p.xMax - 5, '壁のデモの最後は、壁から離れている');
+  const goal = run('goal');
+  assert.ok(goal.s.cleared, 'ゴールのデモは、ゴールまで行く');
+  assert.equal(TUTORIAL.length, 5);
+  for (const t of TUTORIAL) assert.ok(['tap', 'chain', 'side', 'wall', 'goal'].includes(t.kind));
+  console.log('OK  デモ台本: 5種とも最後まで進み、輪・壁の案内が出る');
+}
+
+// 24. 補助表示の判定(練習モード): 着地2回で案内 / 空中ジャンプで解除 / 壁ぎわ1秒で案内 / 輪は落ちはじめだけ
+{
+  const p = deriveParams({ ...values, useObstacles: 0 });
+  const lineY = WORLD.height * WORLD.playerScreenYRatio;
+  const below = (x) => ({ x, y: lineY + 60 });
+  // 地面から1回だけ跳んで、空中ジャンプせずに着地する×2
+  const s = createState();
+  const a = createAssist({ ring: true, land: true, wall: true });
+  const tick = (tap) => { step(s, p, tap); updateAssist(a, s, p); };
+  tick(below(180));
+  let ringSeen = false;
+  for (let i = 0; i < 300 && !(s.onGround && a.misses >= 1); i++) { tick(null); if (a.ring) ringSeen = true; }
+  assert.ok(ringSeen, '落ちはじめに輪が出る');
+  assert.equal(a.misses, 1);
+  assert.equal(a.msg, null, '1回目の着地では、まだ案内しない');
+  tick(below(180));
+  for (let i = 0; i < 300 && !(s.onGround && a.misses >= 2); i++) tick(null);
+  assert.equal(a.misses, 2);
+  assert.equal(a.msg, MSG_LAND, '2回続けたら案内する');
+  // 空中ジャンプできたら、数えなおし
+  tick(below(180));
+  while (!s.falling) tick(null);
+  tick(below(180));
+  assert.equal(a.misses, 0, '空中ジャンプで解除');
+  assert.equal(a.msg, null);
+  // 輪は、最初の ringJumps 回のあとは出ない
+  const s2 = createState();
+  const a2 = createAssist({ ring: true });
+  s2.jumps = ASSIST.ringJumps; s2.falling = true; s2.onGround = false; s2.fallSteps = 2;
+  updateAssist(a2, s2, p);
+  assert.equal(a2.ring, false);
+  // 壁ぎわ: wallSteps 未満では出ず、以上で出る。壁から離れたら消える
+  const s3 = createState();
+  const a3 = createAssist({ wall: true });
+  s3.phase = 'running'; s3.x = p.xMax;
+  for (let i = 0; i < ASSIST.wallSteps - 1; i++) updateAssist(a3, s3, p);
+  assert.equal(a3.wall, null);
+  updateAssist(a3, s3, p);
+  assert.equal(a3.wall, 'R');
+  s3.x = 180;
+  updateAssist(a3, s3, p);
+  assert.equal(a3.wall, null);
+  assert.equal(a3.stuck, 0);
+  // 補助をオフにしたら、何も出ない(本番)
+  const a4 = createAssist({});
+  s3.x = p.xMax; s3.falling = true; s3.onGround = false; s3.fallSteps = 1;
+  for (let i = 0; i < 200; i++) updateAssist(a4, s3, p);
+  assert.ok(!a4.ring && !a4.wall && a4.msg === null);
+  console.log('OK  補助表示の判定: 着地2回/壁1秒/輪、解除、オフ');
 }
 
 console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);

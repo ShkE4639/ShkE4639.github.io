@@ -20,7 +20,7 @@ function formatValue(def, v) {
   return `${v}${def.unit}`;
 }
 
-export function createPanel({ defs, values, onClose, onCopyLog }) {
+export function createPanel({ defs, values, onClose, onCopyLog, onTitle }) {
   const root = document.getElementById('panel');
   const toggle = document.getElementById('panel-toggle');
   const info = el('pre', { class: 'info' });
@@ -76,8 +76,9 @@ export function createPanel({ defs, values, onClose, onCopyLog }) {
 
   const resetBtn = el('button', { text: '初期値に戻す' });
   const copyBtn = el('button', { text: '直前のログをコピー' });
+  const titleBtn = el('button', { text: 'タイトルへ戻る' });
   const closeBtn = el('button', { class: 'primary', text: '閉じて再スタート' });
-  root.append(el('div', { class: 'buttons' }, resetBtn, copyBtn, closeBtn));
+  root.append(el('div', { class: 'buttons' }, resetBtn, copyBtn, titleBtn, closeBtn));
 
   resetBtn.addEventListener('click', () => {
     for (const def of defs) {
@@ -96,6 +97,7 @@ export function createPanel({ defs, values, onClose, onCopyLog }) {
   function open() { root.hidden = false; refreshInfo(); onClose.opened(); }
   function close() { root.hidden = true; onClose.closed(values); }
   closeBtn.addEventListener('click', close);
+  titleBtn.addEventListener('click', () => { close(); onTitle(); });
   toggle.addEventListener('click', () => (root.hidden ? open() : close()));
   refreshInfo();
 }
