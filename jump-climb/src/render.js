@@ -331,6 +331,8 @@ export function createRenderer(canvas) {
   }
 
   // 練習モードの補助表示(出すかどうかは assist.js が決める。ここは描くだけ)
+  // 一言は、指で隠れないよう、キャラの上(HUDの下)に出す。キャラの足元は画面の約224px、頭は約192px。
+  const MSG_Y = PLAYER_SCREEN_Y - SIZE - 36;
   function drawAssist(a, state, p, showMsg = true) {
     if (!a) return;
     if (a.wall) {                                    // 壁の外側の帯を点滅
@@ -339,13 +341,13 @@ export function createRenderer(canvas) {
       if (a.wall === 'L') ctx.fillRect(0, 0, p.lineL, H);
       else ctx.fillRect(p.lineR, 0, W - p.lineR, H);
     }
-    if (a.ring) drawTapHint(state.x, sy(state.y), '今タップ!');
+    if (a.ring) drawTapHint(state.x, sy(state.y), '今タップ!', true);
     if (a.msg && showMsg) {                          // 一言(説明画面のデモでは、文章が別にあるので出さない)
       ctx.fillStyle = 'rgba(8,10,20,0.78)';
       ctx.beginPath();
-      ctx.roundRect(20, H * 0.62 - 26, W - 40, 40, 10);
+      ctx.roundRect(20, MSG_Y - 20, W - 40, 34, 10);
       ctx.fill();
-      text(a.msg, W / 2, H * 0.62 + 1, 16, '#ffd54a', 'center', true);
+      text(a.msg, W / 2, MSG_Y + 4, 16, '#ffd54a', 'center', true);
     }
   }
 
@@ -368,7 +370,7 @@ export function createRenderer(canvas) {
 
   // 地面にいるときの案内: キャラの真下で、輪と「↑」が点滅して「ここをタップ」と促す
   // 「ここをタップ」の案内(キャラの下で、輪と↑が点滅する)。地面での案内と、練習の「今タップ!」で共通。
-  function drawTapHint(fx, fy, label) {
+  function drawTapHint(fx, fy, label, labelAbove = false) {
     const pulse = (performance.now() % 1000) / 1000;      // 0〜1を繰り返す
     const bob = Math.abs(pulse * 2 - 1) * 6;              // ↑を上下に少し動かす
     ctx.strokeStyle = `rgba(255,213,74,${1 - pulse})`;
@@ -381,7 +383,9 @@ export function createRenderer(canvas) {
     ctx.arc(fx, fy + 90, 8, 0, Math.PI * 2);
     ctx.fill();
     text('↑', fx, fy + 62 + bob, 26, '#ffd54a', 'center', true);
-    text(label, fx, fy + 138, 16, '#ffd54a', 'center', true);
+    // 文字は、指で隠れないよう、必要ならキャラの上に出す
+    if (labelAbove) text(label, fx, fy - SIZE - 10, 16, '#ffd54a', 'center', true);
+    else text(label, fx, fy + 138, 16, '#ffd54a', 'center', true);
   }
 
   function drawReady(state) {
