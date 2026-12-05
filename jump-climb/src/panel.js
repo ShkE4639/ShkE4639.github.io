@@ -16,7 +16,7 @@ function el(tag, props = {}, ...children) {
 
 function formatValue(def, v) {
   if (def.key === 'fallWindowSec' && v === 0) return '無制限';
-  if (['showZones', 'useObstacles', 'showTapMarker', 'showWind', 'onlyBelowTap'].includes(def.key)) return v ? 'ON' : 'OFF';
+  if (['showZones', 'useObstacles', 'showTapMarker', 'showWind', 'showShadow', 'onlyBelowTap'].includes(def.key)) return v ? 'ON' : 'OFF';
   return `${v}${def.unit}`;
 }
 

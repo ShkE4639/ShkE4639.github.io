@@ -113,6 +113,13 @@ export const PARAM_DEFS = [
     down: '(0)演出なし。見た目をすっきりさせたいとき、風が邪魔なときに。',
   },
   {
+    key: 'showShadow', label: 'ベストの影', unit: '',
+    min: 0, max: 1, step: 1, def: 1,
+    about: 'ベストタイムのときの動きを、半透明のキャラ(影)として同時に走らせる。1=表示、0=非表示。ベストが記録されたあとのプレイから出る(練習では出ない)。',
+    up: '(1)前の自分と競える。いま勝っているか負けているかが分かる。',
+    down: '(0)影なしで遊ぶ。',
+  },
+  {
     key: 'useObstacles', label: '障害物', unit: '',
     min: 0, max: 1, step: 1, def: 1,
     about: '赤いブロックの有無。上昇中だけ当たる(下から=頭をぶつけて落ちる、横から=止まる)。落下中は通り抜ける。配置は src/stage.js。',
@@ -135,6 +142,15 @@ export function defaultValues() {
 }
 
 // 保存データの範囲チェック(壊れた値や古い保存データを防ぐ)
+// 見た目だけの項目。ゲームの結果(タイム・動き)には関係しない。
+export const DISPLAY_KEYS = ['showZones', 'showTapMarker', 'showWind', 'showShadow'];
+
+// ベストタイムと影の保存先を分ける目印。ゲームの結果に関係する項目だけで作る
+// (見た目だけの項目を切り替えても、ベストが別扱いにならないように)。
+export function gameplayKey(values) {
+  return JSON.stringify(PARAM_DEFS.filter((d) => !DISPLAY_KEYS.includes(d.key)).map((d) => values[d.key]));
+}
+
 export function sanitizeValues(raw) {
   const v = defaultValues();
   for (const d of PARAM_DEFS) {

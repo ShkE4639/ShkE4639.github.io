@@ -158,7 +158,30 @@ export function createRenderer(canvas) {
     }
   }
 
-  function drawWorld(state, p, py, px, showZones) {
+  // 影(ベストのときの動き)。半透明で、本物のキャラの後ろに描く。
+  // 画面の外にいるときは、上か下の端に「どちらにどれだけ離れているか」を出す。
+  function drawShadow(sh, alpha) {
+    const hx = sh.prevX + (sh.x - sh.prevX) * alpha;
+    const hy = sh.prevY + (sh.y - sh.prevY) * alpha;
+    const y = sy(hy);
+    if (y - SIZE > H) {
+      text(`▼ 影 ${Math.round(camY - hy)}px 下`, W / 2, H - 10, 13, 'rgba(190,210,255,0.9)', 'center', true);
+      return;
+    }
+    if (y < 0) {
+      text(`▲ 影 ${Math.round(hy - camY)}px 上`, W / 2, 24, 13, 'rgba(190,210,255,0.9)', 'center', true);
+      return;
+    }
+    ctx.fillStyle = 'rgba(190,210,255,0.32)';
+    ctx.fillRect(hx - SIZE / 2, y - SIZE, SIZE, SIZE);
+    ctx.strokeStyle = 'rgba(190,210,255,0.75)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 3]);
+    ctx.strokeRect(hx - SIZE / 2 + 1, y - SIZE + 1, SIZE - 2, SIZE - 2);
+    ctx.setLineDash([]);
+  }
+
+  function drawWorld(state, p, py, px, showZones, shadow, alpha) {
     ctx.fillStyle = '#1b2236';
     ctx.fillRect(0, 0, W, H);
 
@@ -200,6 +223,9 @@ export function createRenderer(canvas) {
       ctx.fillRect(0, gy - 2, W, 4);
       text('GOAL', W / 2, gy - 8, 14, '#ffd54a', 'center', true);
     }
+
+    // 影(本物のキャラより後ろ)
+    if (shadow) drawShadow(shadow, alpha);
 
     // キャラ(緑=タップ有効 / 橙=無効)
     const valid = state.onGround || (state.falling && state.fallSteps <= p.windowSteps);
@@ -351,7 +377,7 @@ export function createRenderer(canvas) {
     }
   }
 
-  function drawHud(state, p) {
+  function drawHud(state, p, shadow) {
     text(`${elapsedSeconds(state).toFixed(2)} 秒`, 10, 24, 20, '#fff', 'left', true);
     text(`高さ ${Math.floor(state.y)} / ${p.stageHeight}`, 10, 44, 13);
     text(`ジャンプ ${state.jumps} 回`, 10, 60, 13);
@@ -365,6 +391,10 @@ export function createRenderer(canvas) {
     }
     if (state.lastTilt !== null) {
       text(`直前: ${tiltLabel(state.lastTilt)}`, 10, 110, 13, '#cfe8ff');
+    }
+    if (shadow) {                                    // 影との高さの差(+ならリード)
+      const diff = Math.round(state.y - shadow.y);
+      text(`影との差 ${diff >= 0 ? '+' : ''}${diff}px`, 10, 126, 13, diff >= 0 ? '#6fe7a6' : '#ff9a9a');
     }
   }
 
@@ -463,7 +493,7 @@ export function createRenderer(canvas) {
   }
 
   // 1フレーム描く。alpha = 「次のステップまでどれだけ進んだか」(0〜1)で、動きを滑らかにする。
-  function draw({ state, p, alpha, frameDt, result, showZones, showMarkers, showWind, overlay = null, assist = null }) {
+  function draw({ state, p, alpha, frameDt, result, showZones, showMarkers, showWind, overlay = null, assist = null, shadow = null }) {
     const py = state.prevY + (state.y - state.prevY) * alpha;
     const px = state.prevX + (state.x - state.prevX) * alpha;
     camY += (py - camY) * (1 - Math.exp(-frameDt * 12)); // カメラはなめらかに追従
@@ -478,7 +508,7 @@ export function createRenderer(canvas) {
     if (!showWind) winds.length = 0;
     const rj = state.rejectEvent;
     if (rj && rj.n !== lastRejectN) { lastRejectN = rj.n; rejects.push({ t0: performance.now(), x: rj.x, y: rj.y }); }
-    drawWorld(state, p, py, px, showZones);
+    drawWorld(state, p, py, px, showZones, shadow, alpha);
     drawMarkers(showMarkers || overlay !== null); // タイトル・説明のデモでは、タップの衝撃を必ず見せる
     drawWind();
     drawRejects();
@@ -488,7 +518,7 @@ export function createRenderer(canvas) {
       else drawTutorial(overlay.step);
       return;
     }
-    drawHud(state, p);
+    drawHud(state, p, shadow);
     if (state.phase === 'ready') drawReady(state);
     if (result) drawResult(result);
   }

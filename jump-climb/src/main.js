@@ -11,19 +11,21 @@
 // 流れ: 毎フレーム「経過時間ぶんだけ」sim を1/60秒ずつ進める → 描画。
 //       画面が120Hzでも30fpsでも、sim が進む量は同じ(結果がぶれない)。
 
-import { STEP, WORLD, PARAM_DEFS, defaultValues, sanitizeValues } from './config.js';
+import { STEP, WORLD, PARAM_DEFS, defaultValues, sanitizeValues, gameplayKey } from './config.js';
 import { deriveParams, createState, step, elapsedSeconds } from './sim.js';
 import { createInput } from './input.js';
 import { createRecorder, recordTap } from './recorder.js';
 import { createRenderer, BUTTONS } from './render.js';
 import { createDemo, demoStep, TUTORIAL } from './demo.js';
 import { createAssist, updateAssist } from './assist.js';
+import { createShadow, stepShadow } from './shadow.js';
 import { createPanel } from './panel.js';
 import { loadJSON, saveJSON } from './storage.js';
 
 const KEY_PARAMS = 'jc.params.v1';
 const KEY_LASTLOG = 'jc.lastlog.v1';
-const KEY_BEST = 'jc.best.v1:';
+const KEY_BEST = 'jc.best.v2:';        // ベストタイム(設定ごと。gameplayKey で分ける)
+const KEY_BESTRUN = 'jc.bestrun.v1:';  // ベストのときの入力ログ(影に使う)
 const KEY_PRACTICED = 'jc.practiced.v1'; // 練習を一度やったか(タイトルで目立たせるボタンを変える)
 const PRACTICE_HEIGHT = 1500;            // 練習のステージの高さ(本番より短い)
 const RETRY_DELAY_MS = 700; // クリア直後の連打でリトライしてしまわないための待ち
@@ -41,7 +43,7 @@ const isPlaying = () => mode === 'practice' || mode === 'play';
 const input = createInput(canvas, renderer.toLogical, (tap) => { if (isPlaying()) renderer.addMarker(tap); });
 
 let values = sanitizeValues(loadJSON(KEY_PARAMS, defaultValues()));
-let p, state, rec, assist;
+let p, state, rec, assist, shadow;
 let practiced = loadJSON(KEY_PRACTICED, false) === true;
 let result = null;
 let finishedAt = 0;
@@ -52,19 +54,36 @@ function newRun() {
   p = deriveParams(practice ? { ...values, stageHeight: Math.min(values.stageHeight, PRACTICE_HEIGHT) } : values);
   assist = practice ? createAssist({ ring: true, land: true, wall: true }) : null; // 補助表示は練習だけ
   state = createState();
+  shadow = loadShadow();
   rec = createRecorder(values);
   result = null;
   input.clear();
   renderer.snapCamera(0);
 }
 
+// ベストのときの入力ログから、影を作る(本番で、影が ON で、使えるログがあるときだけ)
+function loadShadow() {
+  if (mode !== 'play' || values.showShadow !== 1) return null;
+  const saved = loadJSON(KEY_BESTRUN + gameplayKey(values), null);
+  const sh = saved ? createShadow(p, saved.rec) : null;
+  // 流し直した結果が、保存したときと違う(sim が変わった・壊れた)なら、使わない
+  return sh && sh.steps === saved.steps ? sh : null;
+}
+
 function onCleared() {
   const time = elapsedSeconds(state);
   const practice = mode === 'practice';
-  const bestKey = KEY_BEST + JSON.stringify(values); // 設定ごとにベストを分ける
+  const bestKey = KEY_BEST + gameplayKey(values); // 設定ごとにベストを分ける(見た目だけの項目は関係ない)
   const prev = practice ? null : loadJSON(bestKey, null);
   const isBest = !practice && (prev === null || time < prev);
-  if (isBest) saveJSON(bestKey, time);
+  if (isBest) {
+    saveJSON(bestKey, time);
+    // ベストのときの入力ログも保存する。流し直して同じステップ数になることを確かめてから(確かめられないものは影に使わない)
+    const steps = state.finishStep - state.startStep;
+    const check = createShadow(p, rec);
+    if (check && check.steps === steps) saveJSON(KEY_BESTRUN + gameplayKey(values), { rec, steps });
+    else console.warn('入力ログの再生がベストと一致しないため、影には保存しません');
+  }
   if (!practice) saveJSON(KEY_LASTLOG, rec); // 練習は、ベストもログも記録しない
   finishedAt = performance.now();
   result = {
@@ -88,6 +107,7 @@ function advance() {
   if (tap) recordTap(rec, state.step, tap); // 「いまのステップ番号」で記録
   step(state, p, tap);
   if (assist) updateAssist(assist, state, p);
+  if (shadow) stepShadow(shadow, p, state.phase === 'running'); // 影も同じ歩調で進める
   if (state.cleared) onCleared();
 }
 
@@ -164,6 +184,7 @@ function frame(now) {
     state: inDemo ? demo.s : state, p: inDemo ? demo.p : p, alpha: acc / STEP, frameDt, result: inDemo ? null : result,
     overlay: mode === 'title' ? { type: 'title', practiced } : mode === 'tutorial' ? { type: 'tutorial', step: tutStep } : null,
     assist: inDemo ? demo.assist : assist,
+    shadow: !inDemo && shadow && shadow.active ? shadow.s : null,
     showZones: values.showZones === 1,
     showMarkers: values.showTapMarker === 1,
     showWind: values.showWind === 1,

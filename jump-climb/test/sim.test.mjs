@@ -2,11 +2,12 @@
 // 確認すること: ジャンプの高さ / クリア時間の目安 / 先行入力 / 有効時間 / 斜めジャンプ / 壁 / 再生が完全に一致するか
 
 import assert from 'node:assert/strict';
-import { STEP, WORLD, PARAM_DEFS, defaultValues, sanitizeValues } from '../src/config.js';
+import { STEP, WORLD, PARAM_DEFS, defaultValues, sanitizeValues, gameplayKey, DISPLAY_KEYS } from '../src/config.js';
 import { deriveParams, tiltFromDx, createState, step, runLog, elapsedSeconds } from '../src/sim.js';
 import { OBSTACLES, buildObstacles } from '../src/stage.js';
 import { createAssist, updateAssist, ASSIST, MSG_LAND } from '../src/assist.js';
 import { createDemo, demoStep, TUTORIAL } from '../src/demo.js';
+import { createShadow, stepShadow } from '../src/shadow.js';
 
 const TAP = { x: 180, y: 400 }; // キャラの真下(キャラの初期位置は x=180)
 
@@ -469,6 +470,60 @@ const values = { ...defaultValues(), useObstacles: 0 };
   for (let i = 0; i < 200; i++) updateAssist(a4, s3, p);
   assert.ok(!a4.ring && !a4.wall && a4.msg === null);
   console.log('OK  補助表示の判定: 着地2回/壁1秒/輪、解除、オフ');
+}
+
+// 25. 影: ベストの入力ログを流し直すと、ベストと同じ動き。本体と同じ歩調で走る(開始が遅くても、無視されたタップがあっても)
+{
+  const p = deriveParams({ ...values, useObstacles: 0 });
+  const lineY = WORLD.height * WORLD.playerScreenYRatio;
+  // ボットがプレイしてログを作る。ready のうちに「上すぎて無視されるタップ」を1つ混ぜ、スタートも少し遅らせる
+  const play = (startDelay) => {
+    const s = createState();
+    const taps = [];
+    while (!s.cleared && s.step < 60 * 120) {
+      let tap = null;
+      if (s.step === 3) tap = { x: 180, y: lineY - 40 };                      // 無視されるタップ
+      else if (s.phase === 'ready') { if (s.step === startDelay) tap = { x: 180, y: 400 }; }
+      else if (s.onGround || (s.falling && s.fallSteps === 2)) tap = { x: 180, y: 400 };
+      if (tap) taps.push({ s: s.step, ...tap });
+      step(s, p, tap);
+    }
+    return { s, taps };
+  };
+  const best = play(10);
+  assert.ok(best.s.cleared);
+  const steps = best.s.finishStep - best.s.startStep;
+  const rec = { taps: best.taps };
+  const sh = createShadow(p, rec);
+  assert.ok(sh, '影が作れる');
+  assert.equal(sh.steps, steps, '影のステップ数 = ベストのステップ数');
+  // 本体を別のタイミング(スタートが40ステップ遅い)で始めても、影は同じ歩調で、同じ高さを通る
+  const main = createState();
+  const mainTaps = best.taps.filter((t) => t.s >= best.s.startStep - 1).map((t) => ({ ...t, s: t.s - (best.s.startStep - 1) + 40 }));
+  let k = 0; let compared = 0;
+  while (!main.cleared && main.step < 60 * 120) {
+    let tap = null;
+    if (k < mainTaps.length && mainTaps[k].s === main.step) tap = mainTaps[k++];
+    step(main, p, tap);
+    stepShadow(sh, p, main.phase === 'running');
+    if (main.phase === 'running' || main.cleared) {
+      assert.equal(sh.s.y, main.y, `ステップ${main.step}で、影と本体の高さが違う`);
+      assert.equal(sh.s.x, main.x);
+      compared++;
+    }
+  }
+  assert.ok(main.cleared && sh.s.cleared, '同じステップでゴールする');
+  assert.equal(compared, steps + 1); // スタートのステップ自身も含む
+  // 壊れたログ・ゴールしないログは使わない
+  assert.equal(createShadow(p, null), null);
+  assert.equal(createShadow(p, { taps: [] }), null);
+  assert.equal(createShadow(p, { taps: [{ s: 0, x: 180, y: 400 }] }), null);
+  // ベスト・影の保存先を分ける目印: 見た目だけの項目を変えても同じ。ゲームに関係する項目を変えたら別
+  const k0 = gameplayKey(values);
+  for (const key of DISPLAY_KEYS) assert.equal(gameplayKey({ ...values, [key]: values[key] ? 0 : 1 }), k0, key);
+  assert.notEqual(gameplayKey({ ...values, jumpHeight: values.jumpHeight + 10 }), k0);
+  assert.notEqual(gameplayKey({ ...values, onlyBelowTap: values.onlyBelowTap ? 0 : 1 }), k0);
+  console.log(`OK  影: ${steps}ステップのログを流し直すと同じ動き。本体と同じ歩調。壊れたログは使わない`);
 }
 
 console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);
