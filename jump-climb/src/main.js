@@ -20,7 +20,7 @@ import { createDemo, demoStep, TUTORIAL } from './demo.js';
 import { createAssist, updateAssist } from './assist.js';
 import { createShadow, stepShadow } from './shadow.js';
 import { createPanel } from './panel.js';
-import { loadJSON, saveJSON } from './storage.js';
+import { loadJSON, saveJSON, removeByPrefix } from './storage.js';
 
 const KEY_PARAMS = 'jc.params.v1';
 const KEY_LASTLOG = 'jc.lastlog.v1';
@@ -229,6 +229,9 @@ createPanel({
     },
   },
   onTitle() { showTitle(); },
+  onClearBest() {                 // 全ての設定のベストタイムと、影に使う入力ログを消す(調整値などは消さない)
+    removeByPrefix('jc.best');
+  },
   async onCopyLog() {
     try {
       await navigator.clipboard.writeText(JSON.stringify(loadJSON(KEY_LASTLOG, null)));

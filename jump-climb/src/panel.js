@@ -20,7 +20,7 @@ function formatValue(def, v) {
   return `${v}${def.unit}`;
 }
 
-export function createPanel({ defs, values, onClose, onCopyLog, onTitle }) {
+export function createPanel({ defs, values, onClose, onCopyLog, onTitle, onClearBest }) {
   const root = document.getElementById('panel');
   const toggle = document.getElementById('panel-toggle');
   const info = el('pre', { class: 'info' });
@@ -77,8 +77,9 @@ export function createPanel({ defs, values, onClose, onCopyLog, onTitle }) {
   const resetBtn = el('button', { text: '初期値に戻す' });
   const copyBtn = el('button', { text: '直前のログをコピー' });
   const titleBtn = el('button', { text: 'タイトルへ戻る' });
+  const clearBtn = el('button', { text: 'ベストと影を消す' });
   const closeBtn = el('button', { class: 'primary', text: '閉じて再スタート' });
-  root.append(el('div', { class: 'buttons' }, resetBtn, copyBtn, titleBtn, closeBtn));
+  root.append(el('div', { class: 'buttons' }, resetBtn, copyBtn, clearBtn, titleBtn, closeBtn));
 
   resetBtn.addEventListener('click', () => {
     for (const def of defs) {
@@ -98,6 +99,20 @@ export function createPanel({ defs, values, onClose, onCopyLog, onTitle }) {
   function close() { root.hidden = true; onClose.closed(values); }
   closeBtn.addEventListener('click', close);
   titleBtn.addEventListener('click', () => { close(); onTitle(); });
+  // 間違って消さないよう、2回押したときだけ消す(1回目は確認の表示になり、3秒で元に戻る)
+  let armed = null;
+  clearBtn.addEventListener('click', () => {
+    if (!armed) {
+      clearBtn.textContent = 'もう一度押すと、全ベストと影を消します';
+      armed = setTimeout(() => { armed = null; clearBtn.textContent = 'ベストと影を消す'; }, 3000);
+      return;
+    }
+    clearTimeout(armed);
+    armed = null;
+    onClearBest();
+    clearBtn.textContent = '消しました';
+    setTimeout(() => { clearBtn.textContent = 'ベストと影を消す'; }, 1500);
+  });
   toggle.addEventListener('click', () => (root.hidden ? open() : close()));
   refreshInfo();
 }

@@ -19,3 +19,18 @@ export function saveJSON(key, value) {
     return false;
   }
 }
+
+// 指定した文字で始まるキーを、すべて消す(消した数を返す)
+export function removeByPrefix(prefix) {
+  try {
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(prefix)) keys.push(k);
+    }
+    keys.forEach((k) => localStorage.removeItem(k));
+    return keys.length;
+  } catch {
+    return 0;
+  }
+}
