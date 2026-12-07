@@ -120,6 +120,13 @@ export const PARAM_DEFS = [
     down: '(0)影なしで遊ぶ。',
   },
   {
+    key: 'soundVolume', label: '効果音の音量', unit: '%',
+    min: 0, max: 100, step: 10, def: 60,
+    about: 'ジャンプ・着地・ブロックにぶつかる・ゴールなどの効果音の大きさ。0で無音。(練習と本番で鳴る。タイトルのデモは無音)',
+    up: '(大きく)押した感触がはっきりする。まわりに人がいると気になる。',
+    down: '(小さく)静かな場所向き。0にすると、音なしで遊べる。',
+  },
+  {
     key: 'useObstacles', label: '障害物', unit: '',
     min: 0, max: 1, step: 1, def: 1,
     about: '赤いブロックの有無。上昇中だけ当たる(下から=頭をぶつけて落ちる、横から=止まる)。落下中は通り抜ける。配置は src/stage.js。',
@@ -143,7 +150,7 @@ export function defaultValues() {
 
 // 保存データの範囲チェック(壊れた値や古い保存データを防ぐ)
 // 見た目だけの項目。ゲームの結果(タイム・動き)には関係しない。
-export const DISPLAY_KEYS = ['showZones', 'showTapMarker', 'showWind', 'showShadow'];
+export const DISPLAY_KEYS = ['showZones', 'showTapMarker', 'showWind', 'showShadow', 'soundVolume'];
 
 // ベストタイムと影の保存先を分ける目印。ゲームの結果に関係する項目だけで作る
 // (見た目だけの項目を切り替えても、ベストが別扱いにならないように)。

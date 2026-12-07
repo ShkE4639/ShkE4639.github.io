@@ -94,6 +94,7 @@ export function createState() {
     lastGain: null,      // 直前のジャンプからの上昇量(px)
     lastTilt: null,      // 直前のジャンプの斜めの強さ(-1〜+1)
     jumpEvent: null,     // 直前のジャンプの情報(演出用)
+    bumps: 0,            // ブロックに頭をぶつけた回数(効果音用)
     rejects: 0,          // 「上すぎて無視したタップ」の回数
     rejectEvent: null,   // 直前に無視したタップ { n, x, y }(演出用)
     maxY: 0,
@@ -152,6 +153,7 @@ function collideObstacles(s, p) {
     if (prevT <= o.y + EPS && s.y + size > o.y && s.x + half > o.x && s.x - half < oR) {
       s.y = o.y - size;
       s.vy = 0;
+      s.bumps++;
     }
   }
 }

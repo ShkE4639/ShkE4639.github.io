@@ -19,6 +19,8 @@ import { createRenderer, BUTTONS } from './render.js';
 import { createDemo, demoStep, TUTORIAL } from './demo.js';
 import { createAssist, updateAssist } from './assist.js';
 import { createShadow, stepShadow } from './shadow.js';
+import { createAudio } from './audio.js';
+import { createWatcher, collectEvents } from './sfxevents.js';
 import { createPanel } from './panel.js';
 import { loadJSON, saveJSON, removeByPrefix } from './storage.js';
 
@@ -42,7 +44,10 @@ let tutStep = 0;
 const isPlaying = () => mode === 'practice' || mode === 'play';
 const input = createInput(canvas, renderer.toLogical, (tap) => { if (isPlaying()) renderer.addMarker(tap); });
 
+const audio = createAudio();
+const sfx = createWatcher();
 let values = sanitizeValues(loadJSON(KEY_PARAMS, defaultValues()));
+audio.setVolume(values.soundVolume);
 let p, state, rec, assist, shadow;
 let practiced = loadJSON(KEY_PRACTICED, false) === true;
 let result = null;
@@ -108,6 +113,7 @@ function advance() {
   step(state, p, tap);
   if (assist) updateAssist(assist, state, p);
   if (shadow) stepShadow(shadow, p, state.phase === 'running'); // 影も同じ歩調で進める
+  for (const ev of collectEvents(sfx, state)) audio.play(ev);   // 効果音(練習と本番のみ。advance が呼ばれるのはそのときだけ)
   if (state.cleared) onCleared();
 }
 
@@ -221,12 +227,19 @@ createPanel({
     opened() { paused = true; },
     closed(v) {
       values = sanitizeValues(v);
+      audio.setVolume(values.soundVolume);
       saveJSON(KEY_PARAMS, values);
       newRun();
       newDemo();
       paused = false;
       last = performance.now();
     },
+  },
+  onParam(key, v) {                // 音量スライダーを動かしたら、その場で音を1つ鳴らして確かめられる
+    if (key !== 'soundVolume') return;
+    audio.unlock();
+    audio.setVolume(v);
+    audio.play({ name: 'jump', tilt: 0, lateness: 0 });
   },
   onTitle() { showTitle(); },
   onClearBest() {                 // 全ての設定のベストタイムと、影に使う入力ログを消す(調整値などは消さない)
@@ -244,9 +257,11 @@ createPanel({
 
 // ボタンのタップ判定(タイトル・説明画面・練習クリア後)
 canvas.addEventListener('pointerdown', (e) => {
+  audio.unlock(); // 最初の画面タップ以降、音が出せるようになる(ブラウザの決まり)
   if (paused) return;
   const pt = renderer.toLogical(e);
-  const hit = (b) => pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h;
+  const hitRaw = (b) => pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h;
+  const hit = (b) => { const r = hitRaw(b); if (r) audio.play({ name: 'ui' }); return r; }; // ボタンを押したら、カチッ
   if (mode === 'title') {
     if (hit(BUTTONS.practice)) startTutorial();
     else if (hit(BUTTONS.start)) startGame();

@@ -16,11 +16,12 @@ function el(tag, props = {}, ...children) {
 
 function formatValue(def, v) {
   if (def.key === 'fallWindowSec' && v === 0) return '無制限';
+  if (def.key === 'soundVolume' && v === 0) return 'OFF';
   if (['showZones', 'useObstacles', 'showTapMarker', 'showWind', 'showShadow', 'onlyBelowTap'].includes(def.key)) return v ? 'ON' : 'OFF';
   return `${v}${def.unit}`;
 }
 
-export function createPanel({ defs, values, onClose, onCopyLog, onTitle, onClearBest }) {
+export function createPanel({ defs, values, onClose, onCopyLog, onTitle, onClearBest, onParam }) {
   const root = document.getElementById('panel');
   const toggle = document.getElementById('panel-toggle');
   const info = el('pre', { class: 'info' });
@@ -61,6 +62,7 @@ export function createPanel({ defs, values, onClose, onCopyLog, onTitle, onClear
       values[def.key] = Number(slider.value);
       val.textContent = formatValue(def, values[def.key]);
       refreshInfo();
+      if (onParam) onParam(def.key, values[def.key]);
     });
     rows[def.key] = { slider, val };
     root.append(

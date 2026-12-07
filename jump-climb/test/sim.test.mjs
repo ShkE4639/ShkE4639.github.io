@@ -8,6 +8,7 @@ import { OBSTACLES, buildObstacles } from '../src/stage.js';
 import { createAssist, updateAssist, ASSIST, MSG_LAND } from '../src/assist.js';
 import { createDemo, demoStep, TUTORIAL } from '../src/demo.js';
 import { createShadow, stepShadow } from '../src/shadow.js';
+import { createWatcher, collectEvents } from '../src/sfxevents.js';
 
 const TAP = { x: 180, y: 400 }; // キャラの真下(キャラの初期位置は x=180)
 
@@ -524,6 +525,49 @@ const values = { ...defaultValues(), useObstacles: 0 };
   assert.notEqual(gameplayKey({ ...values, jumpHeight: values.jumpHeight + 10 }), k0);
   assert.notEqual(gameplayKey({ ...values, onlyBelowTap: values.onlyBelowTap ? 0 : 1 }), k0);
   console.log(`OK  影: ${steps}ステップのログを流し直すと同じ動き。本体と同じ歩調。壊れたログは使わない`);
+}
+
+// 26. 効果音の出来事: ジャンプ・着地・頭ぶつけ・無視されたタップ・ゴールが、状態の変化から正しく拾える
+{
+  const count = (evs, name) => evs.filter((e) => e.name === name).length;
+  const lineY = WORLD.height * WORLD.playerScreenYRatio;
+  const all = [];
+  const run = (s, p, taps, steps) => {
+    const w = createWatcher();
+    collectEvents(w, s);                     // 最初の呼び出しは基準を取るだけ(音は鳴らさない)
+    for (let i = 0; i < steps; i++) { step(s, p, taps(s)); all.push(...collectEvents(w, s)); }
+  };
+  // ジャンプ→着地、無視されたタップ
+  const p1 = deriveParams({ ...values, useObstacles: 0 });
+  const s1 = createState();
+  run(s1, p1, (s) => (s.step === 2 ? { x: 180, y: lineY - 50 } : s.step === 5 ? { x: 180, y: lineY + 60 } : null), 200);
+  assert.equal(count(all, 'reject'), 1);
+  assert.equal(count(all, 'jump'), 1);
+  assert.equal(count(all, 'land'), 1);
+  assert.equal(count(all, 'bump'), 0);
+  const jump = all.find((e) => e.name === 'jump');
+  assert.equal(jump.tilt, 0);
+  // 頭ぶつけ: 真上にブロックがある
+  const p2 = deriveParams({ ...values, useObstacles: 0 });
+  p2.obstacles = [{ x: 100, y: 100, w: 160, h: 20 }];
+  const s2 = createState();
+  all.length = 0;
+  run(s2, p2, (s) => (s.step === 1 ? { x: 180, y: lineY + 60 } : null), 120);
+  assert.equal(s2.bumps, 1);
+  assert.equal(count(all, 'bump'), 1);
+  // ゴール: ちょうど1回
+  all.length = 0;
+  const p3 = deriveParams({ ...values, useObstacles: 0, stageHeight: 400 });
+  const s3 = createState();
+  run(s3, p3, (s) => (s.phase === 'ready' || s.onGround || (s.falling && s.fallSteps === 2) ? { x: 180, y: lineY + 60 } : null), 600);
+  assert.ok(s3.cleared);
+  assert.equal(count(all, 'clear'), 1);
+  assert.equal(count(all, 'jump'), s3.jumps);
+  // 別の run に切り替わったら、音は鳴らさず基準を取り直す
+  const w = createWatcher();
+  collectEvents(w, s3);
+  assert.deepEqual(collectEvents(w, createState()), []);
+  console.log('OK  効果音の出来事: ジャンプ/着地/頭ぶつけ/無視/ゴールを正しく拾う');
 }
 
 console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);
