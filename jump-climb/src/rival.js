@@ -20,6 +20,7 @@ import { createState, step } from './sim.js';
 export const LEVELS = [
   { name: '弱い',   reaction: 11, spread: 5, miss: 0.12, missExtra: 6,  startDelay: 40, groundWait: 14, margin: 18, blunder: 0.15 },
   { name: '普通',   reaction: 7,  spread: 4, miss: 0.06, missExtra: 6,  startDelay: 25, groundWait: 8,  margin: 8,  blunder: 0.05 },
+  { name: 'やや強い', reaction: 5, spread: 3, miss: 0.03, missExtra: 5, startDelay: 20, groundWait: 6, margin: 6, blunder: 0.02 },
   { name: '強い',   reaction: 3,  spread: 2, miss: 0.01, missExtra: 4,  startDelay: 15, groundWait: 4,  margin: 4,  blunder: 0 },
 ];
 

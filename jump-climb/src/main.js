@@ -68,7 +68,7 @@ function newRun() {
   renderer.snapCamera(0);
 }
 
-// 同時に走る相手を作る(本番だけ)。values.opponent: 0=なし 1=影 2〜4=ライバル(弱い・普通・強い)
+// 同時に走る相手を作る(本番だけ)。values.opponent: 0=なし 1=影 2〜5=ライバル(弱い・普通・やや強い・強い)
 function loadOther() {
   if (mode !== 'play' || values.opponent === 0) return null;
   if (values.opponent === 1) {

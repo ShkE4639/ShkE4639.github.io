@@ -586,15 +586,15 @@ const values = { ...defaultValues(), useObstacles: 0 };
     }
     return sum / SEEDS;
   };
-  const [weak, normal, strong] = [0, 1, 2].map(meanTime);
-  assert.ok(weak > normal && normal > strong, `強さの順になっていない: ${weak.toFixed(1)} / ${normal.toFixed(1)} / ${strong.toFixed(1)}`);
+  const [weak, normal, mid, strong] = [0, 1, 2, 3].map(meanTime);
+  assert.ok(weak > normal && normal > mid && mid > strong, `強さの順になっていない: ${weak.toFixed(1)} / ${normal.toFixed(1)} / ${mid.toFixed(1)} / ${strong.toFixed(1)}`);
   assert.ok(strong > 9.5 && weak < 60, '強い=人間の完璧に近い、弱い=極端に遅くない');
   // 同じ seed なら、同じ結果(違う seed なら、ふつう違う)
   const finish = (seed) => { const r = createRival(1, seed); let n = 0; while (!r.s.cleared && n < 60 * 180) { stepRival(r, p, true); n++; } return r.s.finishStep; };
   assert.equal(finish(123), finish(123));
   assert.notEqual(finish(123), finish(456));
   // 本体が走りはじめるまで、ライバルは動かない
-  const r = createRival(2, 1);
+  const r = createRival(3, 1);
   for (let i = 0; i < 50; i++) stepRival(r, p, false);
   assert.equal(r.s.step, 0);
   assert.equal(r.active, false);
@@ -609,12 +609,12 @@ const values = { ...defaultValues(), useObstacles: 0 };
   assert.equal(lose.won, false);
   assert.ok(Math.abs(lose.diff - 1.5) < 1e-9);
   assert.equal(compareRun(20, createState()).won, true);
-  assert.equal(LEVELS.length, 3);
+  assert.equal(LEVELS.length, 4);
   // 相手の選択肢と調整項目の対応
   const op = PARAM_DEFS.find((d) => d.key === 'opponent');
   assert.equal(op.max - op.min + 1, OPPONENTS.length);
   assert.equal(op.def, 1);
-  console.log(`OK  ライバル: 平均 弱い${weak.toFixed(1)}秒 / 普通${normal.toFixed(1)}秒 / 強い${strong.toFixed(1)}秒。同じseedで再現。勝ち負け判定`);
+  console.log(`OK  ライバル: 平均 弱い${weak.toFixed(1)}秒 / 普通${normal.toFixed(1)}秒 / やや強い${mid.toFixed(1)}秒 / 強い${strong.toFixed(1)}秒。同じseedで再現。勝ち負け判定`);
 }
 
 console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);
