@@ -4,6 +4,7 @@
 import { WORLD } from './config.js';
 import { elapsedSeconds } from './sim.js';
 import { TUTORIAL } from './demo.js';
+import { OPPONENTS } from './config.js';
 
 const W = WORLD.width;
 const H = WORLD.height;
@@ -36,6 +37,7 @@ export const BUTTONS = {
   start:    { x: W / 2 - 100, y: 466, w: 200, h: 56 },   // タイトル: スタート
   next:     { x: W / 2 - 100, y: 520, w: 200, h: 56 },   // 説明画面: 次へ
   skip:     { x: W / 2 - 80,  y: 590, w: 160, h: 30 },   // 説明画面: とばす
+  opponent: { x: W / 2 - 100, y: 534, w: 200, h: 36 },   // タイトル: 相手の切り替え
   toStart:  { x: W / 2 - 100, y: 456, w: 200, h: 50 },   // 練習クリア後: 本番へ
 };
 
@@ -158,30 +160,36 @@ export function createRenderer(canvas) {
     }
   }
 
-  // 影(ベストのときの動き)。半透明で、本物のキャラの後ろに描く。
+  // 相手(影・ライバル)。半透明で、本物のキャラの後ろに描く。影は青、ライバルはピンク。
   // 画面の外にいるときは、上か下の端に「どちらにどれだけ離れているか」を出す。
-  function drawShadow(sh, alpha) {
+  const OTHER_STYLE = {
+    shadow: { label: '影',       fill: 'rgba(190,210,255,0.32)', line: 'rgba(190,210,255,0.75)', text: 'rgba(190,210,255,0.9)' },
+    rival:  { label: 'ライバル', fill: 'rgba(255,150,190,0.34)', line: 'rgba(255,150,190,0.85)', text: 'rgba(255,170,200,0.95)' },
+  };
+  function drawOther(o, alpha) {
+    const sh = o.s;
+    const st = OTHER_STYLE[o.kind];
     const hx = sh.prevX + (sh.x - sh.prevX) * alpha;
     const hy = sh.prevY + (sh.y - sh.prevY) * alpha;
     const y = sy(hy);
     if (y - SIZE > H) {
-      text(`▼ 影 ${Math.round(camY - hy)}px 下`, W / 2, H - 10, 13, 'rgba(190,210,255,0.9)', 'center', true);
+      text(`▼ ${st.label} ${Math.round(camY - hy)}px 下`, W / 2, H - 10, 13, st.text, 'center', true);
       return;
     }
     if (y < 0) {
-      text(`▲ 影 ${Math.round(hy - camY)}px 上`, W / 2, 24, 13, 'rgba(190,210,255,0.9)', 'center', true);
+      text(`▲ ${st.label} ${Math.round(hy - camY)}px 上`, W / 2, 24, 13, st.text, 'center', true);
       return;
     }
-    ctx.fillStyle = 'rgba(190,210,255,0.32)';
+    ctx.fillStyle = st.fill;
     ctx.fillRect(hx - SIZE / 2, y - SIZE, SIZE, SIZE);
-    ctx.strokeStyle = 'rgba(190,210,255,0.75)';
+    ctx.strokeStyle = st.line;
     ctx.lineWidth = 2;
     ctx.setLineDash([4, 3]);
     ctx.strokeRect(hx - SIZE / 2 + 1, y - SIZE + 1, SIZE - 2, SIZE - 2);
     ctx.setLineDash([]);
   }
 
-  function drawWorld(state, p, py, px, showZones, shadow, alpha) {
+  function drawWorld(state, p, py, px, showZones, other, alpha) {
     ctx.fillStyle = '#1b2236';
     ctx.fillRect(0, 0, W, H);
 
@@ -224,8 +232,8 @@ export function createRenderer(canvas) {
       text('GOAL', W / 2, gy - 8, 14, '#ffd54a', 'center', true);
     }
 
-    // 影(本物のキャラより後ろ)
-    if (shadow) drawShadow(shadow, alpha);
+    // 相手(本物のキャラより後ろ)
+    if (other) drawOther(other, alpha);
 
     // キャラ(緑=タップ有効 / 橙=無効)
     const valid = state.onGround || (state.falling && state.fallSteps <= p.windowSteps);
@@ -377,7 +385,7 @@ export function createRenderer(canvas) {
     }
   }
 
-  function drawHud(state, p, shadow) {
+  function drawHud(state, p, other) {
     text(`${elapsedSeconds(state).toFixed(2)} 秒`, 10, 24, 20, '#fff', 'left', true);
     text(`高さ ${Math.floor(state.y)} / ${p.stageHeight}`, 10, 44, 13);
     text(`ジャンプ ${state.jumps} 回`, 10, 60, 13);
@@ -392,9 +400,9 @@ export function createRenderer(canvas) {
     if (state.lastTilt !== null) {
       text(`直前: ${tiltLabel(state.lastTilt)}`, 10, 110, 13, '#cfe8ff');
     }
-    if (shadow) {                                    // 影との高さの差(+ならリード)
-      const diff = Math.round(state.y - shadow.y);
-      text(`影との差 ${diff >= 0 ? '+' : ''}${diff}px`, 10, 126, 13, diff >= 0 ? '#6fe7a6' : '#ff9a9a');
+    if (other) {                                     // 相手との高さの差(+ならリード)
+      const diff = Math.round(state.y - other.s.y);
+      text(`${OTHER_STYLE[other.kind].label}との差 ${diff >= 0 ? '+' : ''}${diff}px`, 10, 126, 13, diff >= 0 ? '#6fe7a6' : '#ff9a9a');
     }
   }
 
@@ -452,15 +460,28 @@ export function createRenderer(canvas) {
     text(label, b.x + b.w / 2, b.y + b.h / 2 + 8, 22, primary ? '#1b1f2e' : '#ffd54a', 'center', true);
   }
 
+  // 小さめの枠ボタン(タイトルの相手切り替え用)
+  function drawSmallButton(b, label) {
+    ctx.fillStyle = 'rgba(8,10,20,0.6)';
+    ctx.beginPath();
+    ctx.roundRect(b.x, b.y, b.w, b.h, 10);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    text(label, b.x + b.w / 2, b.y + b.h / 2 + 5, 14, '#fff', 'center');
+  }
+
   // タイトル画面: 後ろで自動プレイのデモが動く。初めて(practiced=false)は「練習」を、2回目以降は「スタート」を目立たせる。
-  function drawTitle(practiced) {
+  function drawTitle(practiced, opponent) {
     ctx.fillStyle = 'rgba(8,10,20,0.42)';
     ctx.fillRect(0, 0, W, H);
     text('JUMP CLIMB', W / 2, 120, 36, '#fff', 'center', true);
     text('落下中にタップして、空中ジャンプで上へ', W / 2, 152, 14, '#cfd6e6', 'center');
     drawButton(BUTTONS.practice, '練習', !practiced);
     drawButton(BUTTONS.start, 'スタート', practiced);
-    if (!practiced) text('はじめての方は「練習」から', W / 2, 560, 14, '#ffd54a', 'center', true);
+    drawSmallButton(BUTTONS.opponent, `相手: ${OPPONENTS[opponent].short}  ▶`);
+    if (!practiced) text('はじめての方は「練習」から', W / 2, 598, 14, '#ffd54a', 'center', true);
   }
 
   // 説明画面: 後ろで、その場面のデモが動く。下に説明と「次へ」。
@@ -485,15 +506,20 @@ export function createRenderer(canvas) {
     text(`タイム ${result.time.toFixed(2)} 秒`, x, 240, 24, '#fff', 'center', true);
     if (result.practice) text('練習では、ベストは記録されません', x, 270, 14, '#cfd6e6', 'center');
     else text(result.isBest ? 'ベスト更新!' : `ベスト ${result.best.toFixed(2)} 秒`, x, 270, 15, '#ffd54a', 'center');
-    text(`ジャンプ ${result.jumps} 回`, x, 310, 15, '#fff', 'center');
-    text(`平均タップ遅れ ${result.avgLateMs}ms`, x, 334, 15, latenessColor(result.avgLateMs), 'center');
-    text('(100ms以内ならリズム良好)', x, 354, 12, '#cfd6e6', 'center');
+    if (result.versus) {                             // 相手との勝ち負け
+      const v = result.versus;
+      const msg = v.won ? `${v.label}に勝ち!` : `${v.label}に負け(+${v.diff.toFixed(2)}秒)`;
+      text(msg, x, 296, 18, v.won ? '#6fe7a6' : '#ff9a9a', 'center', true);
+    }
+    text(`ジャンプ ${result.jumps} 回`, x, 322, 15, '#fff', 'center');
+    text(`平均タップ遅れ ${result.avgLateMs}ms`, x, 344, 15, latenessColor(result.avgLateMs), 'center');
+    text('(100ms以内ならリズム良好)', x, 364, 12, '#cfd6e6', 'center');
     if (result.canRetry) text('タップでリトライ', x, 420, 20, '#fff', 'center', true);
     if (result.practice && result.canRetry) drawButton(BUTTONS.toStart, '本番へ', true);
   }
 
   // 1フレーム描く。alpha = 「次のステップまでどれだけ進んだか」(0〜1)で、動きを滑らかにする。
-  function draw({ state, p, alpha, frameDt, result, showZones, showMarkers, showWind, overlay = null, assist = null, shadow = null }) {
+  function draw({ state, p, alpha, frameDt, result, showZones, showMarkers, showWind, overlay = null, assist = null, other = null }) {
     const py = state.prevY + (state.y - state.prevY) * alpha;
     const px = state.prevX + (state.x - state.prevX) * alpha;
     camY += (py - camY) * (1 - Math.exp(-frameDt * 12)); // カメラはなめらかに追従
@@ -508,17 +534,17 @@ export function createRenderer(canvas) {
     if (!showWind) winds.length = 0;
     const rj = state.rejectEvent;
     if (rj && rj.n !== lastRejectN) { lastRejectN = rj.n; rejects.push({ t0: performance.now(), x: rj.x, y: rj.y }); }
-    drawWorld(state, p, py, px, showZones, shadow, alpha);
+    drawWorld(state, p, py, px, showZones, other, alpha);
     drawMarkers(showMarkers || overlay !== null); // タイトル・説明のデモでは、タップの衝撃を必ず見せる
     drawWind();
     drawRejects();
     drawAssist(assist, state, p, overlay === null);
     if (overlay) {
-      if (overlay.type === 'title') drawTitle(overlay.practiced);
+      if (overlay.type === 'title') drawTitle(overlay.practiced, overlay.opponent);
       else drawTutorial(overlay.step);
       return;
     }
-    drawHud(state, p, shadow);
+    drawHud(state, p, other);
     if (state.phase === 'ready') drawReady(state);
     if (result) drawResult(result);
   }

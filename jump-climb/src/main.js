@@ -11,7 +11,7 @@
 // 流れ: 毎フレーム「経過時間ぶんだけ」sim を1/60秒ずつ進める → 描画。
 //       画面が120Hzでも30fpsでも、sim が進む量は同じ(結果がぶれない)。
 
-import { STEP, WORLD, PARAM_DEFS, defaultValues, sanitizeValues, gameplayKey } from './config.js';
+import { STEP, WORLD, PARAM_DEFS, OPPONENTS, defaultValues, sanitizeValues, gameplayKey } from './config.js';
 import { deriveParams, createState, step, elapsedSeconds } from './sim.js';
 import { createInput } from './input.js';
 import { createRecorder, recordTap } from './recorder.js';
@@ -19,6 +19,7 @@ import { createRenderer, BUTTONS } from './render.js';
 import { createDemo, demoStep, TUTORIAL } from './demo.js';
 import { createAssist, updateAssist } from './assist.js';
 import { createShadow, stepShadow } from './shadow.js';
+import { createRival, stepRival, compareRun } from './rival.js';
 import { createAudio } from './audio.js';
 import { createWatcher, collectEvents } from './sfxevents.js';
 import { createPanel } from './panel.js';
@@ -48,7 +49,8 @@ const audio = createAudio();
 const sfx = createWatcher();
 let values = sanitizeValues(loadJSON(KEY_PARAMS, defaultValues()));
 audio.setVolume(values.soundVolume);
-let p, state, rec, assist, shadow;
+let p, state, rec, assist;
+let other = null; // 同時に走る相手 { kind: 'shadow' | 'rival', run }(本番だけ。なしなら null)
 let practiced = loadJSON(KEY_PRACTICED, false) === true;
 let result = null;
 let finishedAt = 0;
@@ -59,20 +61,25 @@ function newRun() {
   p = deriveParams(practice ? { ...values, stageHeight: Math.min(values.stageHeight, PRACTICE_HEIGHT) } : values);
   assist = practice ? createAssist({ ring: true, land: true, wall: true }) : null; // 補助表示は練習だけ
   state = createState();
-  shadow = loadShadow();
+  other = loadOther();
   rec = createRecorder(values);
   result = null;
   input.clear();
   renderer.snapCamera(0);
 }
 
-// ベストのときの入力ログから、影を作る(本番で、影が ON で、使えるログがあるときだけ)
-function loadShadow() {
-  if (mode !== 'play' || values.showShadow !== 1) return null;
-  const saved = loadJSON(KEY_BESTRUN + gameplayKey(values), null);
-  const sh = saved ? createShadow(p, saved.rec) : null;
-  // 流し直した結果が、保存したときと違う(sim が変わった・壊れた)なら、使わない
-  return sh && sh.steps === saved.steps ? sh : null;
+// 同時に走る相手を作る(本番だけ)。values.opponent: 0=なし 1=影 2〜4=ライバル(弱い・普通・強い)
+function loadOther() {
+  if (mode !== 'play' || values.opponent === 0) return null;
+  if (values.opponent === 1) {
+    // ベストのときの入力ログから影を作る(使えるログがあるときだけ)
+    const saved = loadJSON(KEY_BESTRUN + gameplayKey(values), null);
+    const sh = saved ? createShadow(p, saved.rec) : null;
+    // 流し直した結果が、保存したときと違う(sim が変わった・壊れた)なら、使わない
+    return sh && sh.steps === saved.steps ? { kind: 'shadow', run: sh } : null;
+  }
+  // ライバル: 毎回ちがう seed(同じ強さでも、毎回少しずつ動きが変わる)
+  return { kind: 'rival', run: createRival(values.opponent - 2, (Date.now() & 0x7fffffff) >>> 0) };
 }
 
 function onCleared() {
@@ -96,6 +103,8 @@ function onCleared() {
     best: isBest ? time : prev,
     isBest,
     practice,
+    // 相手との勝ち負け(相手がいたときだけ)
+    versus: other && other.run.active ? { label: other.kind === 'shadow' ? '影' : 'ライバル', ...compareRun(time, other.run.s) } : null,
     jumps: state.jumps,
     avgLateMs: state.latenessCount ? Math.round((state.latenessSum / state.latenessCount) * 1000) : 0,
     canRetry: false,
@@ -112,7 +121,7 @@ function advance() {
   if (tap) recordTap(rec, state.step, tap); // 「いまのステップ番号」で記録
   step(state, p, tap);
   if (assist) updateAssist(assist, state, p);
-  if (shadow) stepShadow(shadow, p, state.phase === 'running'); // 影も同じ歩調で進める
+  if (other) (other.kind === 'shadow' ? stepShadow : stepRival)(other.run, p, state.phase === 'running'); // 相手も同じ歩調で進める
   for (const ev of collectEvents(sfx, state)) audio.play(ev);   // 効果音(練習と本番のみ。advance が呼ばれるのはそのときだけ)
   if (state.cleared) onCleared();
 }
@@ -188,9 +197,9 @@ function frame(now) {
   if (result) result.canRetry = performance.now() - finishedAt > RETRY_DELAY_MS;
   renderer.draw({
     state: inDemo ? demo.s : state, p: inDemo ? demo.p : p, alpha: acc / STEP, frameDt, result: inDemo ? null : result,
-    overlay: mode === 'title' ? { type: 'title', practiced } : mode === 'tutorial' ? { type: 'tutorial', step: tutStep } : null,
+    overlay: mode === 'title' ? { type: 'title', practiced, opponent: values.opponent } : mode === 'tutorial' ? { type: 'tutorial', step: tutStep } : null,
     assist: inDemo ? demo.assist : assist,
-    shadow: !inDemo && shadow && shadow.active ? shadow.s : null,
+    other: !inDemo && other && other.run.active ? { s: other.run.s, kind: other.kind } : null,
     showZones: values.showZones === 1,
     showMarkers: values.showTapMarker === 1,
     showWind: values.showWind === 1,
@@ -220,7 +229,7 @@ window.addEventListener('keydown', (e) => {
   input.push({ x: q(Math.min(WORLD.width, Math.max(0, state.x + dx))), y: q(WORLD.height * 0.6) });
 });
 
-createPanel({
+const panel = createPanel({
   defs: PARAM_DEFS,
   values,
   onClose: {
@@ -265,6 +274,12 @@ canvas.addEventListener('pointerdown', (e) => {
   if (mode === 'title') {
     if (hit(BUTTONS.practice)) startTutorial();
     else if (hit(BUTTONS.start)) startGame();
+    else if (hit(BUTTONS.opponent)) {            // 相手を順に切り替える(なし→影→ライバル弱→普通→強→なし)
+      const next = (values.opponent + 1) % OPPONENTS.length;
+      values.opponent = next;
+      panel.setValue('opponent', next);          // 調整パネルの表示も合わせる
+      saveJSON(KEY_PARAMS, values);
+    }
   } else if (mode === 'tutorial') {
     if (hit(BUTTONS.next)) nextTutorial();
     else if (hit(BUTTONS.skip)) startPractice();

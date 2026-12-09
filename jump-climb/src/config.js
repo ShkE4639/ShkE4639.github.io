@@ -113,11 +113,11 @@ export const PARAM_DEFS = [
     down: '(0)演出なし。見た目をすっきりさせたいとき、風が邪魔なときに。',
   },
   {
-    key: 'showShadow', label: 'ベストの影', unit: '',
-    min: 0, max: 1, step: 1, def: 1,
-    about: 'ベストタイムのときの動きを、半透明のキャラ(影)として同時に走らせる。1=表示、0=非表示。ベストが記録されたあとのプレイから出る(練習では出ない)。',
-    up: '(1)前の自分と競える。いま勝っているか負けているかが分かる。',
-    down: '(0)影なしで遊ぶ。',
+    key: 'opponent', label: '相手', unit: '',
+    min: 0, max: 4, step: 1, def: 1,
+    about: '同時に走る相手。0=なし、1=影(ベストのときの動き。ベストが記録されたあとから出る)、2〜4=ライバル(自動で走る。弱い・普通・強い)。本番だけで出る。タイトル画面の「相手」でも切り替えられる。',
+    up: '(大きく)ライバルが強くなる。',
+    down: '(小さく)0で相手なし。1は影。',
   },
   {
     key: 'soundVolume', label: '効果音の音量', unit: '%',
@@ -150,7 +150,16 @@ export function defaultValues() {
 
 // 保存データの範囲チェック(壊れた値や古い保存データを防ぐ)
 // 見た目だけの項目。ゲームの結果(タイム・動き)には関係しない。
-export const DISPLAY_KEYS = ['showZones', 'showTapMarker', 'showWind', 'showShadow', 'soundVolume'];
+export const DISPLAY_KEYS = ['showZones', 'showTapMarker', 'showWind', 'opponent', 'soundVolume'];
+
+// 相手の選択肢(opponent の値 0〜4 と対応)。short はタイトル画面のボタン用。
+export const OPPONENTS = [
+  { name: 'なし', short: 'なし' },
+  { name: '影(ベストの動き)', short: '影' },
+  { name: 'ライバル 弱い', short: 'ライバル・弱い' },
+  { name: 'ライバル 普通', short: 'ライバル・普通' },
+  { name: 'ライバル 強い', short: 'ライバル・強い' },
+];
 
 // ベストタイムと影の保存先を分ける目印。ゲームの結果に関係する項目だけで作る
 // (見た目だけの項目を切り替えても、ベストが別扱いにならないように)。

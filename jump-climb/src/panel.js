@@ -2,6 +2,7 @@
 // 開いている間はゲームが止まり、閉じると新しい値で最初からやり直す。
 
 import { deriveParams } from './sim.js';
+import { OPPONENTS } from './config.js';
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -17,7 +18,8 @@ function el(tag, props = {}, ...children) {
 function formatValue(def, v) {
   if (def.key === 'fallWindowSec' && v === 0) return '無制限';
   if (def.key === 'soundVolume' && v === 0) return 'OFF';
-  if (['showZones', 'useObstacles', 'showTapMarker', 'showWind', 'showShadow', 'onlyBelowTap'].includes(def.key)) return v ? 'ON' : 'OFF';
+  if (def.key === 'opponent') return OPPONENTS[v].name;
+  if (['showZones', 'useObstacles', 'showTapMarker', 'showWind', 'onlyBelowTap'].includes(def.key)) return v ? 'ON' : 'OFF';
   return `${v}${def.unit}`;
 }
 
@@ -117,4 +119,14 @@ export function createPanel({ defs, values, onClose, onCopyLog, onTitle, onClear
   });
   toggle.addEventListener('click', () => (root.hidden ? open() : close()));
   refreshInfo();
+
+  // 外(タイトル画面など)から値を変えたとき、スライダーの表示も合わせる
+  return {
+    setValue(key, v) {
+      values[key] = v;
+      rows[key].slider.value = v;
+      rows[key].val.textContent = formatValue(defs.find((d) => d.key === key), v);
+      refreshInfo();
+    },
+  };
 }
