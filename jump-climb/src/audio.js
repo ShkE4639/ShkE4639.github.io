@@ -14,6 +14,8 @@ export const SOUNDS = {
   bump:   { type: 'square',   f0: 110, f1: 60,  dur: 0.10, gain: 0.22 },
   reject: { type: 'square',   f0: 170, f1: 140, dur: 0.09, gain: 0.12 },
   ui:     { type: 'sine',     f0: 880, f1: 880, dur: 0.04, gain: 0.20 },
+  attack: { type: 'square',   f0: 720, f1: 160, dur: 0.16, gain: 0.18 }, // 妨害を出した(下がる音)
+  warn:   { type: 'square',   f0: 880, f1: 880, dur: 0.07, gain: 0.16 }, // 妨害がくる(ピピッ)
 };
 const CLEAR_NOTES = [523, 659, 784, 1047]; // ド ミ ソ ド(クリアの音)
 const PERFECT_LATENESS = 0.05;             // タップの遅れがこの秒数以内なら「ぴったり」
@@ -84,6 +86,10 @@ export function createAudio() {
       }
       case 'clear':
         CLEAR_NOTES.forEach((f, i) => tone({ type: 'triangle', f0: f, f1: f, dur: 0.22, gain: 0.30 }, { delay: i * 0.09 }));
+        break;
+      case 'warn':
+        tone(SOUNDS.warn);
+        tone(SOUNDS.warn, { delay: 0.1, detune: 1.25 });
         break;
       default:
         if (SOUNDS[ev.name]) tone(SOUNDS[ev.name]);

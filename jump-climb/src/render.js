@@ -3,6 +3,7 @@
 
 import { WORLD } from './config.js';
 import { elapsedSeconds } from './sim.js';
+import { blockX } from './stage.js';
 import { TUTORIAL } from './demo.js';
 import { OPPONENTS } from './config.js';
 
@@ -146,17 +147,50 @@ export function createRenderer(canvas) {
   }
 
   // 障害物(赤いブロック)。上昇中だけ当たり、落下中は通り抜ける。
-  function drawObstacles(p) {
+  function drawObstacles(p, step) {
     for (const o of p.obstacles) {
       const top = sy(o.y + o.h);
       const bottom = sy(o.y);
       if (bottom < -20 || top > H + 20) continue; // 画面の外は描かない
-      ctx.fillStyle = '#b8465e';
-      ctx.fillRect(o.x, top, o.w, bottom - top);
-      ctx.fillStyle = '#e8708a';
-      ctx.fillRect(o.x, top, o.w, 3);          // 上の面
+      const x = blockX(o, step);                  // 動くブロックは、いまの位置
+      const move = o.kind === 'move';
+      ctx.fillStyle = move ? '#b8803a' : '#b8465e';
+      ctx.fillRect(x, top, o.w, bottom - top);
+      ctx.fillStyle = move ? '#e8b46a' : '#e8708a';
+      ctx.fillRect(x, top, o.w, 3);            // 上の面
       ctx.fillStyle = 'rgba(0,0,0,0.25)';
-      ctx.fillRect(o.x, bottom - 3, o.w, 3);   // 下の面(ここに頭をぶつける)
+      ctx.fillRect(x, bottom - 3, o.w, 3);     // 下の面(ここに頭をぶつける)
+      if (move) text('↔', x + o.w / 2, bottom - 7, 12, 'rgba(0,0,0,0.45)', 'center', true); // 動くしるし
+    }
+  }
+
+  // 妨害で出たブロック。予告のあいだ(まだ当たらない)は点線で点滅、出てからは塗りつぶし。
+  //   incoming=true: 自分に向けられた妨害(ピンク) / false: 自分が相手に出した妨害(水色)
+  function drawExtras(list, step, incoming) {
+    const main = incoming ? '#e0409a' : '#34b4d8';
+    const light = incoming ? '#ff8ccb' : '#8ee4ff';
+    for (const e of list) {
+      const top = sy(e.y + e.h);
+      const bottom = sy(e.y);
+      if (bottom < -20 || top > H + 20) continue;
+      if (step < e.solidAt) {                              // 予告
+        const k = 0.35 + 0.35 * Math.sin(performance.now() / 70);
+        ctx.fillStyle = (incoming ? 'rgba(255,140,203,' : 'rgba(142,228,255,') + k * 0.5 + ')';
+        ctx.fillRect(e.x, top, e.w, bottom - top);
+        ctx.strokeStyle = light;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 4]);
+        ctx.strokeRect(e.x + 1, top + 1, e.w - 2, bottom - top - 2);
+        ctx.setLineDash([]);
+        text('!', e.x + e.w / 2, bottom - 5, 16, light, 'center', true);
+      } else {                                             // 出たあと(当たる)
+        ctx.fillStyle = main;
+        ctx.fillRect(e.x, top, e.w, bottom - top);
+        ctx.fillStyle = light;
+        ctx.fillRect(e.x, top, e.w, 3);
+        ctx.fillStyle = 'rgba(0,0,0,0.25)';
+        ctx.fillRect(e.x, bottom - 3, e.w, 3);
+      }
     }
   }
 
@@ -211,7 +245,9 @@ export function createRenderer(canvas) {
     drawWalls(p, showZones);
 
     // 障害物
-    drawObstacles(p);
+    drawObstacles(p, state.step);
+    drawExtras(state.extras, state.step, true);                       // 自分に向けられた妨害
+    if (other && other.kind === 'rival') drawExtras(other.s.extras, other.s.step, false); // 自分が出した妨害
 
     // 判定ゾーン(キャラの後ろに描く)
     if (showZones && state.phase !== 'cleared') drawZones(p, px, sy(py));
@@ -385,7 +421,20 @@ export function createRenderer(canvas) {
     }
   }
 
-  function drawHud(state, p, other) {
+  // 妨害ゲージ(自分=水色、相手=ピンク)。満タンのときは黄色く点滅する。v は 0〜1。
+  function drawGaugeBar(label, y, v, color) {
+    text(label, 10, y + 8, 12, color);
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillRect(48, y, 90, 9);
+    const full = v >= 1;
+    ctx.fillStyle = full && Math.floor(performance.now() / 150) % 2 === 0 ? '#ffd54a' : color;
+    ctx.fillRect(48, y, 90 * Math.min(1, v), 9);
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(48.5, y + 0.5, 89, 8);
+  }
+
+  function drawHud(state, p, other, gauge) {
     text(`${elapsedSeconds(state).toFixed(2)} 秒`, 10, 24, 20, '#fff', 'left', true);
     text(`高さ ${Math.floor(state.y)} / ${p.stageHeight}`, 10, 44, 13);
     text(`ジャンプ ${state.jumps} 回`, 10, 60, 13);
@@ -403,6 +452,10 @@ export function createRenderer(canvas) {
     if (other) {                                     // 相手との高さの差(+ならリード)
       const diff = Math.round(state.y - other.s.y);
       text(`${OTHER_STYLE[other.kind].label}との差 ${diff >= 0 ? '+' : ''}${diff}px`, 10, 126, 13, diff >= 0 ? '#6fe7a6' : '#ff9a9a');
+    }
+    if (gauge) {                                     // 妨害ゲージ
+      drawGaugeBar('妨害', 136, gauge.me, '#34b4d8');
+      drawGaugeBar('相手', 150, gauge.rival, '#e0409a');
     }
   }
 
@@ -426,7 +479,7 @@ export function createRenderer(canvas) {
     else text(label, fx, fy + 138, 16, '#ffd54a', 'center', true);
   }
 
-  function drawReady(state) {
+  function drawReady(state, versusHint) {
     drawTapHint(state.x, sy(0), 'ここをタップ');
 
     const y = H * 0.62;
@@ -436,6 +489,8 @@ export function createRenderer(canvas) {
     text('緑=いまタップ有効 / 橙=無効', W / 2, y + 72, 13, '#cfd6e6', 'center');
     text('右上の「調整」で数値を変えられます', W / 2, y + 94, 13, '#cfd6e6', 'center');
     text('赤いブロック: 上昇中だけ当たる(落下中は通り抜け)', W / 2, y + 116, 12, '#ff9fb2', 'center');
+    text('橙のブロックは左右に動きます', W / 2, y + 134, 12, '#ffcf8a', 'center');
+    if (versusHint) text('ぴったりタップでゲージがたまる → 満タンでキャラをタップ → 相手を妨害', W / 2, y + 156, 12, '#7fe3ff', 'center');
   }
 
   // ボタン。primary=true は黄色の塗り(おすすめ)、false は枠だけ。
@@ -505,6 +560,7 @@ export function createRenderer(canvas) {
     text(result.practice ? '練習クリア!' : 'CLEAR!', x, 190, 34, '#ffd54a', 'center', true);
     text(`タイム ${result.time.toFixed(2)} 秒`, x, 240, 24, '#fff', 'center', true);
     if (result.practice) text('練習では、ベストは記録されません', x, 270, 14, '#cfd6e6', 'center');
+    else if (result.unranked) text('妨害を受けたので、ベストは更新されません', x, 270, 14, '#cfd6e6', 'center');
     else text(result.isBest ? 'ベスト更新!' : `ベスト ${result.best.toFixed(2)} 秒`, x, 270, 15, '#ffd54a', 'center');
     if (result.versus) {                             // 相手との勝ち負け
       const v = result.versus;
@@ -519,7 +575,7 @@ export function createRenderer(canvas) {
   }
 
   // 1フレーム描く。alpha = 「次のステップまでどれだけ進んだか」(0〜1)で、動きを滑らかにする。
-  function draw({ state, p, alpha, frameDt, result, showZones, showMarkers, showWind, overlay = null, assist = null, other = null }) {
+  function draw({ state, p, alpha, frameDt, result, showZones, showMarkers, showWind, overlay = null, assist = null, other = null, gauge = null, versusHint = false }) {
     const py = state.prevY + (state.y - state.prevY) * alpha;
     const px = state.prevX + (state.x - state.prevX) * alpha;
     camY += (py - camY) * (1 - Math.exp(-frameDt * 12)); // カメラはなめらかに追従
@@ -544,10 +600,22 @@ export function createRenderer(canvas) {
       else drawTutorial(overlay.step);
       return;
     }
-    drawHud(state, p, other);
-    if (state.phase === 'ready') drawReady(state);
+    drawHud(state, p, other, gauge);
+    if (gauge && gauge.me >= 1 && state.phase === 'running' && !state.cleared) {   // 満タン: キャラの上に案内
+      const k = 0.7 + 0.3 * Math.sin(performance.now() / 120);
+      ctx.globalAlpha = k;
+      text('キャラをタップで妨害!', px, sy(py) - SIZE - 14, 15, '#ffd54a', 'center', true);
+      ctx.globalAlpha = 1;
+    }
+    if (state.phase === 'ready') drawReady(state, versusHint);
     if (result) drawResult(result);
   }
 
-  return { toLogical, addMarker, snapCamera, draw };
+  // キャラの当たり(タップ判定)の四角。妨害を出すとき「キャラをタップ」したかの判定に使う(指の太さぶん、少し広め)。
+  function playerRect(state) {
+    const m = 14;
+    return { x: state.x - SIZE / 2 - m, y: sy(state.y) - SIZE - m, w: SIZE + m * 2, h: SIZE + m * 2 };
+  }
+
+  return { toLogical, addMarker, snapCamera, draw, playerRect };
 }

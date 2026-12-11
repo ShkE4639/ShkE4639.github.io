@@ -3,13 +3,14 @@
 
 import assert from 'node:assert/strict';
 import { STEP, WORLD, PARAM_DEFS, OPPONENTS, defaultValues, sanitizeValues, gameplayKey, DISPLAY_KEYS } from '../src/config.js';
-import { deriveParams, tiltFromDx, createState, step, runLog, elapsedSeconds } from '../src/sim.js';
-import { OBSTACLES, buildObstacles } from '../src/stage.js';
+import { deriveParams, tiltFromDx, createState, step, runLog, elapsedSeconds, addInterference, INTERFERE } from '../src/sim.js';
+import { OBSTACLES, buildObstacles, blockX } from '../src/stage.js';
 import { createAssist, updateAssist, ASSIST, MSG_LAND } from '../src/assist.js';
 import { createDemo, demoStep, TUTORIAL } from '../src/demo.js';
 import { createShadow, stepShadow } from '../src/shadow.js';
 import { createWatcher, collectEvents } from '../src/sfxevents.js';
-import { createRival, stepRival, compareRun, LEVELS } from '../src/rival.js';
+import { createRival, stepRival, compareRun, botWantsAttack, createBot, LEVELS } from '../src/rival.js';
+import { createGauge, updateGauge, isFull, spend, GAUGE } from '../src/interfere.js';
 
 const TAP = { x: 180, y: 400 }; // キャラの真下(キャラの初期位置は x=180)
 
@@ -305,12 +306,16 @@ const values = { ...defaultValues(), useObstacles: 0 };
     assert.ok(o.x >= p.lineL - 1e-9 && o.x + o.w <= p.lineR + 1e-9, `境界線の外にはみ出し: ${JSON.stringify(o)}`);
     assert.ok(p.lineR - p.lineL - o.w >= WORLD.playerSize + 16, `通れる隙間がない: ${JSON.stringify(o)}`);
   }
-  for (let i = 1; i < OBSTACLES.length; i++) assert.ok(OBSTACLES[i].y > OBSTACLES[i - 1].y + 150, '間隔が狭い');
+  const ys = OBSTACLES.map((o) => o.y).sort((a, b) => a - b);
+  for (let i = 1; i < ys.length; i++) assert.ok(ys[i] > ys[i - 1] + 150, '間隔が狭い');
+  for (let i = 1; i < p.obstacles.length; i++) assert.ok(p.obstacles[i].y >= p.obstacles[i - 1].y, 'sim に渡すブロックは低い順');
   assert.equal(deriveParams({ ...values, useObstacles: 0 }).obstacles.length, 0);
   // 境界線の位置を変えても、ブロックは境界線に合わせて動く
   const wide = buildObstacles(10, 350);
-  assert.equal(wide[0].x, 10);
-  assert.equal(wide[1].x + wide[1].w, 350);
+  const fixed = wide.filter((o) => o.kind === 'fixed');
+  assert.equal(fixed[0].x, 10);
+  assert.equal(fixed[1].x + fixed[1].w, 350);
+  for (const m of wide.filter((o) => o.kind === 'move')) assert.ok(m.minX === 10 && m.maxX + m.w === 350);
   console.log(`OK  ステージの配置: ${p.obstacles.length}個、隙間・順番とも問題なし`);
 }
 
@@ -615,6 +620,131 @@ const values = { ...defaultValues(), useObstacles: 0 };
   assert.equal(op.max - op.min + 1, OPPONENTS.length);
   assert.equal(op.def, 1);
   console.log(`OK  ライバル: 平均 弱い${weak.toFixed(1)}秒 / 普通${normal.toFixed(1)}秒 / やや強い${mid.toFixed(1)}秒 / 強い${strong.toFixed(1)}秒。同じseedで再現。勝ち負け判定`);
+}
+
+// 28. 動くブロック: 位置はステップ数だけで決まり、境界線の内側を往復する。下から頭をぶつけるだけ(横は当たらない)
+{
+  const p = deriveParams({ ...values, useObstacles: 1 });
+  const m = p.obstacles.find((o) => o.kind === 'move');
+  assert.ok(m, '動くブロックがある');
+  let lo = Infinity; let hi = -Infinity;
+  for (let i = 0; i < m.period * 2; i++) {
+    const x = blockX(m, i);
+    lo = Math.min(lo, x); hi = Math.max(hi, x);
+    assert.equal(x, blockX(m, i + m.period), '1往復ごとに同じ位置'); // 周期
+  }
+  assert.ok(Math.abs(lo - m.minX) < 1e-6 && Math.abs(hi - m.maxX) < 1e-6, '端から端まで動く');
+  // 真下から跳ぶ: ブロックが真上にいる瞬間に頭をぶつける
+  const lineY = WORLD.height * WORLD.playerScreenYRatio;
+  const pp = deriveParams({ ...values, useObstacles: 0 });
+  pp.obstacles = [{ kind: 'move', x: 0, y: 100, w: 90, h: 24, minX: 100, maxX: 100, period: 60, phase: 0 }]; // 動かない(minX=maxX)
+  const s = createState();
+  for (let i = 0; i < 90; i++) step(s, pp, i === 1 ? { x: 145, y: lineY + 60 } : null); // x=145 → 100〜190 の下
+  assert.equal(s.bumps, 1);
+  assert.ok(s.y <= 100 - WORLD.playerSize + 1e-9 || s.onGround);
+  // 横からは当たらない(ブロックと同じ高さを、横に通り抜ける)
+  const s2 = createState();
+  s2.x = 60; s2.y = 100; s2.prevX = 60; s2.prevY = 100; s2.onGround = false; s2.vy = 50; s2.vx = 200; s2.phase = 'running';
+  for (let i = 0; i < 20; i++) step(s2, pp, null);
+  assert.ok(s2.x > 100, '横には通り抜ける');
+  assert.equal(s2.bumps, 0);
+  console.log('OK  動くブロック: 周期・範囲・頭ぶつけのみ');
+}
+
+// 29. 妨害ブロック: 予告のあいだは当たらず、出てから消えるまで当たる。同じ入力なら同じ結果
+{
+  const p = deriveParams({ ...values, useObstacles: 0 });
+  const lineY = WORLD.height * WORLD.playerScreenYRatio;
+  const jump = { x: 180, y: lineY + 60 };
+  // (1) ブロックが出てすぐ(予告中)に跳ぶ → 頭の高さを予告中に通り抜けるので、ぶつからない
+  const early = createState();
+  addInterference(early, p);
+  assert.equal(early.interfered, 1);
+  const e = early.extras[0];
+  assert.equal(e.solidAt - early.step, INTERFERE.warnSteps);
+  assert.ok(e.y > early.y + WORLD.playerSize, '頭より上に出る');
+  assert.ok(e.x >= p.lineL && e.x + e.w <= p.lineR, '境界線の内側');
+  step(early, p, jump);
+  for (let i = 0; i < 200; i++) step(early, p, null);
+  assert.equal(early.bumps, 0, '予告のあいだに通り抜ければ、ぶつからない');
+  // (2) 出てから(予告が終わってから)跳ぶ → 頭をぶつける
+  const late = createState();
+  addInterference(late, p);
+  for (let i = 0; i < INTERFERE.warnSteps + 2; i++) step(late, p, null);
+  step(late, p, jump);
+  for (let i = 0; i < 120; i++) step(late, p, null);
+  assert.equal(late.bumps, 1, '出てから跳ぶと、頭をぶつける');
+  assert.ok(late.maxY < p.v0 * p.v0 / (2 * p.g), '頭をぶつけた分、普通の高さまで届かない');
+  // (3) 消える: 予告 + 持続のあとは、extras からなくなり、ぶつからない
+  const gone = createState();
+  addInterference(gone, p);
+  for (let i = 0; i < INTERFERE.warnSteps + INTERFERE.lifeSteps + 2; i++) step(gone, p, null);
+  assert.equal(gone.extras.length, 0);
+  step(gone, p, jump);
+  for (let i = 0; i < 120; i++) step(gone, p, null);
+  assert.equal(gone.bumps, 0);
+  // (4) 同じ入力なら、同じ結果
+  const run = () => { const s = createState(); for (let i = 0; i < 300; i++) { if (i === 10) addInterference(s, p); step(s, p, i === 50 ? jump : null); } return s; };
+  const a = run(); const b = run();
+  assert.equal(a.y, b.y); assert.equal(a.bumps, b.bumps); assert.equal(a.interfered, b.interfered);
+  console.log('OK  妨害ブロック: 予告中は通り抜け・出たあとは頭ぶつけ・消える・決定的');
+}
+
+// 30. ライバルは、動くブロックのあるステージでも、妨害を受け続けても、ゴールできる。妨害は、満タンのあとに1回だけ出す
+{
+  const p = deriveParams(defaultValues());     // 障害物あり(動くブロックを含む)
+  assert.ok(p.obstacles.some((o) => o.kind === 'move'));
+  for (let lvl = 0; lvl < LEVELS.length; lvl++) {
+    for (let i = 1; i <= 5; i++) {
+      const r = createRival(lvl, i * 104729);
+      let n = 0;
+      while (!r.s.cleared && n < 60 * 150) {
+        if (n > 0 && n % 200 === 0) addInterference(r.s, p);   // 3秒ちょっとごとに妨害を受ける
+        stepRival(r, p, true);
+        n++;
+      }
+      assert.ok(r.s.cleared, `強さ${lvl} seed${i}: 妨害を受けながら150秒でゴールできない`);
+      assert.ok(r.s.interfered >= 1);
+    }
+  }
+  // 妨害を出すタイミング: 満タンでなければ出さない。満タンなら、強さに応じた待ちのあと1回だけ
+  const bot = createBot(3, 1);
+  const g = createGauge();
+  for (let i = 0; i < 500; i++) assert.equal(botWantsAttack(bot, g), false);
+  g.value = GAUGE.need;
+  let fired = 0; let at = -1;
+  for (let i = 0; i < 500; i++) if (botWantsAttack(bot, g)) { fired++; at = i; if (fired === 1) spend(g); }
+  assert.equal(fired, 1);
+  assert.ok(at >= LEVELS[3].attackMin - 1 && at <= LEVELS[3].attackMin + LEVELS[3].attackSpread, `強い: ${at} ステップ目に出した`);
+  console.log('OK  ライバル: 動くブロックあり・妨害を受け続けても全強さでゴール。妨害は満タン後に1回');
+}
+
+// 31. 妨害ゲージ: ぴったり=1 まずまず=0.5 遅い=0。満タンで isFull。地面からのジャンプは数えない
+{
+  const p = deriveParams({ ...values, useObstacles: 0 });
+  const lineY = WORLD.height * WORLD.playerScreenYRatio;
+  const g = createGauge();
+  const s = createState();
+  const tick = (tap) => { step(s, p, tap); return updateGauge(g, s); };
+  assert.equal(tick({ x: 180, y: lineY + 60 }), 0, '地面からのジャンプは数えない');
+  // 落ちはじめから n ステップ目に押す → 遅れ n/60 秒
+  const airJump = (lateSteps) => {
+    while (!s.falling) tick(null);
+    for (let i = 0; i < lateSteps; i++) tick(null);
+    return tick({ x: 180, y: lineY + 60 });
+  };
+  assert.equal(airJump(1), GAUGE.perfectGain, 'ぴったり');
+  assert.equal(airJump(5), GAUGE.goodGain, 'まずまず(0.083秒)');
+  assert.equal(airJump(12), 0, '遅い');
+  assert.equal(g.value, GAUGE.perfectGain + GAUGE.goodGain);
+  g.value = GAUGE.need - 0.5;
+  assert.equal(isFull(g), false);
+  airJump(1);
+  assert.equal(isFull(g), true);
+  assert.equal(g.value, GAUGE.need, '満タンを超えない');
+  spend(g);
+  assert.equal(g.value, 0);
+  console.log('OK  妨害ゲージ: ぴったり/まずまず/遅い、満タン、消費');
 }
 
 console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);

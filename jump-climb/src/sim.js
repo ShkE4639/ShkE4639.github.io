@@ -10,7 +10,7 @@
 //       描画側で上下を反転する。画面の横幅=世界の横幅なので、タップの x がそのまま使える。
 
 import { STEP, WORLD } from './config.js';
-import { buildObstacles } from './stage.js';
+import { buildObstacles, blockX } from './stage.js';
 
 const EPS = 1e-9;
 
@@ -94,6 +94,8 @@ export function createState() {
     lastGain: null,      // 直前のジャンプからの上昇量(px)
     lastTilt: null,      // 直前のジャンプの斜めの強さ(-1〜+1)
     jumpEvent: null,     // 直前のジャンプの情報(演出用)
+    extras: [],          // 妨害で出たブロック { x, y, w, h, solidAt, dieAt }(solidAt のステップから当たる。dieAt で消える)
+    interfered: 0,       // 妨害を受けた回数(0 でなければ、この run のタイムは普通の記録として扱わない)
     bumps: 0,            // ブロックに頭をぶつけた回数(効果音用)
     rejects: 0,          // 「上すぎて無視したタップ」の回数
     rejectEvent: null,   // 直前に無視したタップ { n, x, y }(演出用)
@@ -134,6 +136,17 @@ function doJump(s, p, tapX, tapY) {
 //   下から: 前は頭がブロックの下にあって、いま入り込んだ → 頭をぶつけて上昇が止まる(落ち始める)
 // 前のステップですでに重なっていた場合(落下中に通り抜けて、中でジャンプした場合など)は、
 // どちらにも当たらない。
+// 下から頭をぶつける判定(ブロックの左端が ox)。当たったら頭の高さで止まって、落ち始める。
+function bumpFromBelow(s, o, ox, prevT) {
+  const size = WORLD.playerSize;
+  const half = size / 2;
+  if (prevT <= o.y + EPS && s.y + size > o.y && s.x + half > ox && s.x - half < ox + o.w) {
+    s.y = o.y - size;
+    s.vy = 0;
+    s.bumps++;
+  }
+}
+
 function collideObstacles(s, p) {
   const half = WORLD.playerSize / 2;
   const size = WORLD.playerSize;
@@ -142,6 +155,8 @@ function collideObstacles(s, p) {
   const prevB = s.prevY;
   const prevT = s.prevY + size;
   for (const o of p.obstacles) {
+    // 動くブロックは、下から頭をぶつけるだけ(横からは当たらない)
+    if (o.kind === 'move') { bumpFromBelow(s, o, blockX(o, s.step), prevT); continue; }
     const oR = o.x + o.w;
     const oT = o.y + o.h;
     // 1. 横
@@ -150,12 +165,27 @@ function collideObstacles(s, p) {
       else if (prevL >= oR - EPS && s.x - half < oR) { s.x = oR + half; s.vx = 0; }
     }
     // 2. 下から
-    if (prevT <= o.y + EPS && s.y + size > o.y && s.x + half > o.x && s.x - half < oR) {
-      s.y = o.y - size;
-      s.vy = 0;
-      s.bumps++;
-    }
+    bumpFromBelow(s, o, o.x, prevT);
   }
+  // 妨害で出たブロック(予告のあいだは当たらない。出てから dieAt まで当たる)
+  for (const e of s.extras) {
+    if (s.step >= e.solidAt && s.step < e.dieAt) bumpFromBelow(s, e, e.x, prevT);
+  }
+}
+
+// 妨害: 相手(s)の頭の上にブロックを出す。まず予告(warnSteps のあいだは当たらない)、そのあと lifeSteps だけ当たる。
+// ブロックは、相手のすぐ上(頭から gap px 上)に、相手を中心に出る。上昇中にぶつかるので、横へよけると通れる。
+export const INTERFERE = { w: 120, h: 24, gap: 70, warnSteps: 30, lifeSteps: 180 };
+
+export function addInterference(s, p) {
+  const w = INTERFERE.w;
+  const x = Math.min(p.lineR - w, Math.max(p.lineL, s.x - w / 2));
+  s.extras.push({
+    x, y: s.y + WORLD.playerSize + INTERFERE.gap, w, h: INTERFERE.h,
+    solidAt: s.step + INTERFERE.warnSteps,
+    dieAt: s.step + INTERFERE.warnSteps + INTERFERE.lifeSteps,
+  });
+  s.interfered++;
 }
 
 // 1ステップ(1/60秒)進める。tap は { x, y } か null。(y は「下だけ有効」の判定に使う。画面の論理座標)
@@ -166,6 +196,7 @@ export function step(s, p, tap) {
   s.prevY = s.y;
   if (s.falling) s.fallSteps++;
   if (s.pending) s.pending.age++;
+  if (s.extras.length) s.extras = s.extras.filter((e) => s.step < e.dieAt); // 消える時間が来たブロックを片づける
 
   // 1. 入力(「下だけ有効」のとき、足元より上のタップは無視する。スタートにもならない)
   if (tap && p.onlyBelow && tap.y < p.tapLineY) {

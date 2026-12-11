@@ -120,6 +120,13 @@ export const PARAM_DEFS = [
     down: '(小さく)0で相手なし。1は影。',
   },
   {
+    key: 'interference', label: '妨害(ライバル戦)', unit: '',
+    min: 0, max: 1, step: 1, def: 1,
+    about: 'ライバルと走るとき、ぴったりのタイミングでジャンプするとゲージがたまり、満タンでキャラをタップすると、相手の頭の上にブロックを出せる(ライバルも同じように妨害してくる)。1=あり、0=なし。影や相手なしのときは関係ない。',
+    up: '(1)駆け引きが生まれる。ただし妨害を受けた回のタイムは、ベストとして記録されない。',
+    down: '(0)妨害なしの、純粋なタイム勝負。',
+  },
+  {
     key: 'soundVolume', label: '効果音の音量', unit: '%',
     min: 0, max: 100, step: 10, def: 60,
     about: 'ジャンプ・着地・ブロックにぶつかる・ゴールなどの効果音の大きさ。0で無音。(練習と本番で鳴る。タイトルのデモは無音)',
@@ -150,7 +157,7 @@ export function defaultValues() {
 
 // 保存データの範囲チェック(壊れた値や古い保存データを防ぐ)
 // 見た目だけの項目。ゲームの結果(タイム・動き)には関係しない。
-export const DISPLAY_KEYS = ['showZones', 'showTapMarker', 'showWind', 'opponent', 'soundVolume'];
+export const DISPLAY_KEYS = ['showZones', 'showTapMarker', 'showWind', 'opponent', 'interference', 'soundVolume'];
 
 // 相手の選択肢(opponent の値 0〜4 と対応)。short はタイトル画面のボタン用。
 export const OPPONENTS = [
