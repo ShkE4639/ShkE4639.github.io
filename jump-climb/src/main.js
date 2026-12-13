@@ -11,17 +11,16 @@
 // 流れ: 毎フレーム「経過時間ぶんだけ」sim を1/60秒ずつ進める → 描画。
 //       画面が120Hzでも30fpsでも、sim が進む量は同じ(結果がぶれない)。
 
-import { STEP, WORLD, PARAM_DEFS, OPPONENTS, defaultValues, sanitizeValues, gameplayKey } from './config.js';
+import { STEP, WORLD, PARAM_DEFS, defaultValues, sanitizeValues, gameplayKey, isBattle, OPPONENTS } from './config.js';
 import { STAGE_VERSION } from './stage.js';
-import { deriveParams, createState, step, elapsedSeconds, addInterference } from './sim.js';
+import { deriveParams, createState, step, elapsedSeconds } from './sim.js';
 import { createInput } from './input.js';
 import { createRecorder, recordTap } from './recorder.js';
 import { createRenderer, BUTTONS } from './render.js';
 import { createDemo, demoStep, TUTORIAL } from './demo.js';
 import { createAssist, updateAssist } from './assist.js';
 import { createShadow, stepShadow } from './shadow.js';
-import { createRival, stepRival, compareRun, botWantsAttack } from './rival.js';
-import { createGauge, updateGauge, isFull, spend, GAUGE } from './interfere.js';
+import { createRival, stepRival, compareRun } from './rival.js';
 import { createAudio } from './audio.js';
 import { createWatcher, collectEvents } from './sfxevents.js';
 import { createPanel } from './panel.js';
@@ -53,10 +52,6 @@ let values = sanitizeValues(loadJSON(KEY_PARAMS, defaultValues()));
 audio.setVolume(values.soundVolume);
 let p, state, rec, assist;
 let other = null; // 同時に走る相手 { kind: 'shadow' | 'rival', run }(本番だけ。なしなら null)
-let gaugeMe = createGauge();    // 妨害ゲージ(自分)
-let gaugeRival = createGauge(); // 妨害ゲージ(ライバル)
-// 妨害を使うか(ライバルと走っていて、設定が「あり」のとき)
-const interOn = () => other !== null && other.kind === 'rival' && values.interference === 1;
 // ベスト・影の保存先の目印(ゲームの結果に関係する設定 + ステージの版)
 const recordKey = () => gameplayKey(values) + ':s' + STAGE_VERSION;
 let practiced = loadJSON(KEY_PRACTICED, false) === true;
@@ -66,12 +61,15 @@ let paused = false;
 
 function newRun() {
   const practice = mode === 'practice';
-  p = deriveParams(practice ? { ...values, stageHeight: Math.min(values.stageHeight, PRACTICE_HEIGHT) } : values);
+  // 障害物があるのはバトルだけ(タイムアタック・練習は障害物なし)
+  p = deriveParams({
+    ...values,
+    useObstacles: mode === 'play' && isBattle(values) ? 1 : 0,
+    stageHeight: practice ? Math.min(values.stageHeight, PRACTICE_HEIGHT) : values.stageHeight,
+  });
   assist = practice ? createAssist({ ring: true, land: true, wall: true }) : null; // 補助表示は練習だけ
   state = createState();
   other = loadOther();
-  gaugeMe = createGauge();
-  gaugeRival = createGauge();
   rec = createRecorder(values);
   result = null;
   input.clear();
@@ -95,7 +93,7 @@ function loadOther() {
 function onCleared() {
   const time = elapsedSeconds(state);
   const practice = mode === 'practice';
-  const unranked = !practice && state.interfered > 0;   // 妨害を受けた回は、普通のタイムとして記録しない(入力ログだけでは再現できない)
+  const unranked = !practice && isBattle(values);       // バトルは勝ち負けだけ(ベストは記録しない)
   const bestKey = KEY_BEST + recordKey();               // 設定ごと・ステージの版ごとにベストを分ける(見た目だけの項目は関係ない)
   const prev = practice || unranked ? null : loadJSON(bestKey, null);
   const isBest = !practice && !unranked && (prev === null || time < prev);
@@ -134,16 +132,6 @@ function advance() {
   step(state, p, tap);
   if (assist) updateAssist(assist, state, p);
   if (other) (other.kind === 'shadow' ? stepShadow : stepRival)(other.run, p, state.phase === 'running'); // 相手も同じ歩調で進める
-  if (interOn()) {                                              // 妨害ゲージ(ライバル戦)
-    updateGauge(gaugeMe, state);
-    updateGauge(gaugeRival, other.run.s);
-    const r = other.run;
-    if (r.active && !r.s.cleared && botWantsAttack(r.bot, gaugeRival)) { // ライバルの妨害(満タンのあと、少し間をおいて)
-      spend(gaugeRival);
-      addInterference(state, p);
-      audio.play({ name: 'warn' });
-    }
-  }
   for (const ev of collectEvents(sfx, state)) audio.play(ev);   // 効果音(練習と本番のみ。advance が呼ばれるのはそのときだけ)
   if (state.cleared) onCleared();
 }
@@ -221,8 +209,8 @@ function frame(now) {
     state: inDemo ? demo.s : state, p: inDemo ? demo.p : p, alpha: acc / STEP, frameDt, result: inDemo ? null : result,
     overlay: mode === 'title' ? { type: 'title', practiced, opponent: values.opponent } : mode === 'tutorial' ? { type: 'tutorial', step: tutStep } : null,
     assist: inDemo ? demo.assist : assist,
-    gauge: !inDemo && interOn() ? { me: gaugeMe.value / GAUGE.need, rival: gaugeRival.value / GAUGE.need } : null,
-    versusHint: !inDemo && interOn(),
+    versusHint: !inDemo && isBattle(values),
+    minimap: !inDemo && mode === 'play' && values.opponent >= 1,   // 相手がいるときだけ
     other: !inDemo && other && other.run.active ? { s: other.run.s, kind: other.kind } : null,
     showZones: values.showZones === 1,
     showMarkers: values.showTapMarker === 1,
@@ -309,13 +297,6 @@ canvas.addEventListener('pointerdown', (e) => {
     else if (hit(BUTTONS.skip)) startPractice();
   } else if (mode === 'practice' && result && result.canRetry && hit(BUTTONS.toStart)) {
     startGame();
-  } else if (mode === 'play' && interOn() && isFull(gaugeMe) && state.phase === 'running' && !state.cleared
-             && other.run.active && !other.run.s.cleared && hitRaw(renderer.playerRect(state))) {
-    // 満タンのとき、キャラをタップ → 相手の頭の上にブロックを出す(このタップはジャンプには使わない)
-    addInterference(other.run.s, p);
-    spend(gaugeMe);
-    input.clear();
-    audio.play({ name: 'attack' });
   }
 });
 

@@ -422,19 +422,37 @@ export function createRenderer(canvas) {
   }
 
   // 妨害ゲージ(自分=水色、相手=ピンク)。満タンのときは黄色く点滅する。v は 0〜1。
-  function drawGaugeBar(label, y, v, color) {
-    text(label, 10, y + 8, 12, color);
-    ctx.fillStyle = 'rgba(0,0,0,0.45)';
-    ctx.fillRect(48, y, 90, 9);
-    const full = v >= 1;
-    ctx.fillStyle = full && Math.floor(performance.now() / 150) % 2 === 0 ? '#ffd54a' : color;
-    ctx.fillRect(48, y, 90 * Math.min(1, v), 9);
-    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+  // ミニマップ(右端の縦長のコース図)。下=スタート、上=ゴール。相手が画面の外にいても、どこにいるか分かる。
+  //   赤の短い線=固定ブロック / 橙=動くブロック / 黄=自分 / 水色(影)・ピンク(ライバル)=相手 / 白い枠=いまの画面の範囲
+  const MM = { x: W - 24, y: 64, w: 14, h: 380 };
+  function drawMinimap(state, p, other, py) {
+    const yOf = (wy) => MM.y + MM.h - Math.min(1, Math.max(0, wy / p.stageHeight)) * MM.h;
+    const xOf = (wx) => MM.x + 2 + Math.min(1, Math.max(0, (wx - p.lineL) / (p.lineR - p.lineL))) * (MM.w - 4);
+    ctx.fillStyle = 'rgba(8,10,20,0.55)';
+    ctx.fillRect(MM.x, MM.y, MM.w, MM.h);
+    for (const o of p.obstacles) {
+      ctx.fillStyle = o.kind === 'move' ? '#ff9a3c' : '#ff5a7a';
+      ctx.fillRect(MM.x + 1, yOf(o.y), MM.w - 2, 2);
+    }
+    ctx.fillStyle = '#ffd54a';                       // ゴールの線
+    ctx.fillRect(MM.x - 2, MM.y, MM.w + 4, 2);
+    // いまの画面の範囲
+    const top = yOf(camY + PLAYER_SCREEN_Y);
+    const bottom = yOf(camY - (H - PLAYER_SCREEN_Y));
+    ctx.strokeStyle = 'rgba(255,255,255,0.7)';
     ctx.lineWidth = 1;
-    ctx.strokeRect(48.5, y + 0.5, 89, 8);
+    ctx.strokeRect(MM.x + 0.5, top + 0.5, MM.w - 1, Math.max(2, bottom - top));
+    const dot = (wy, wx, color, r) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(xOf(wx), yOf(wy), r, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    if (other) dot(other.s.y, other.s.x, OTHER_STYLE[other.kind].text, 4);
+    dot(py, state.x, '#ffd54a', 4);
   }
 
-  function drawHud(state, p, other, gauge) {
+  function drawHud(state, p, other) {
     text(`${elapsedSeconds(state).toFixed(2)} 秒`, 10, 24, 20, '#fff', 'left', true);
     text(`高さ ${Math.floor(state.y)} / ${p.stageHeight}`, 10, 44, 13);
     text(`ジャンプ ${state.jumps} 回`, 10, 60, 13);
@@ -452,10 +470,6 @@ export function createRenderer(canvas) {
     if (other) {                                     // 相手との高さの差(+ならリード)
       const diff = Math.round(state.y - other.s.y);
       text(`${OTHER_STYLE[other.kind].label}との差 ${diff >= 0 ? '+' : ''}${diff}px`, 10, 126, 13, diff >= 0 ? '#6fe7a6' : '#ff9a9a');
-    }
-    if (gauge) {                                     // 妨害ゲージ
-      drawGaugeBar('妨害', 136, gauge.me, '#34b4d8');
-      drawGaugeBar('相手', 150, gauge.rival, '#e0409a');
     }
   }
 
@@ -488,9 +502,10 @@ export function createRenderer(canvas) {
     text('真下=真上へ / 左下=右上へ / 右下=左上へ', W / 2, y + 50, 13, '#ffd54a', 'center');
     text('緑=いまタップ有効 / 橙=無効', W / 2, y + 72, 13, '#cfd6e6', 'center');
     text('右上の「調整」で数値を変えられます', W / 2, y + 94, 13, '#cfd6e6', 'center');
-    text('赤いブロック: 上昇中だけ当たる(落下中は通り抜け)', W / 2, y + 116, 12, '#ff9fb2', 'center');
-    text('橙のブロックは左右に動きます', W / 2, y + 134, 12, '#ffcf8a', 'center');
-    if (versusHint) text('ぴったりタップでゲージがたまる → 満タンでキャラをタップ → 相手を妨害', W / 2, y + 156, 12, '#7fe3ff', 'center');
+    if (versusHint) {                                // バトルだけ、障害物の説明
+      text('赤いブロック: 上昇中だけ当たる(落下中は通り抜け)', W / 2, y + 116, 12, '#ff9fb2', 'center');
+      text('橙のブロック: 左右に動く(上に乗れる)', W / 2, y + 134, 12, '#ffcf8a', 'center');
+    }
   }
 
   // ボタン。primary=true は黄色の塗り(おすすめ)、false は枠だけ。
@@ -535,7 +550,7 @@ export function createRenderer(canvas) {
     text('落下中にタップして、空中ジャンプで上へ', W / 2, 152, 14, '#cfd6e6', 'center');
     drawButton(BUTTONS.practice, '練習', !practiced);
     drawButton(BUTTONS.start, 'スタート', practiced);
-    drawSmallButton(BUTTONS.opponent, `相手: ${OPPONENTS[opponent].short}  ▶`);
+    drawSmallButton(BUTTONS.opponent, `モード: ${OPPONENTS[opponent].short}  ▶`);
     if (!practiced) text('はじめての方は「練習」から', W / 2, 598, 14, '#ffd54a', 'center', true);
   }
 
@@ -560,7 +575,7 @@ export function createRenderer(canvas) {
     text(result.practice ? '練習クリア!' : 'CLEAR!', x, 190, 34, '#ffd54a', 'center', true);
     text(`タイム ${result.time.toFixed(2)} 秒`, x, 240, 24, '#fff', 'center', true);
     if (result.practice) text('練習では、ベストは記録されません', x, 270, 14, '#cfd6e6', 'center');
-    else if (result.unranked) text('妨害を受けたので、ベストは更新されません', x, 270, 14, '#cfd6e6', 'center');
+    else if (result.unranked) text('バトルでは、ベストは記録されません', x, 270, 14, '#cfd6e6', 'center');
     else text(result.isBest ? 'ベスト更新!' : `ベスト ${result.best.toFixed(2)} 秒`, x, 270, 15, '#ffd54a', 'center');
     if (result.versus) {                             // 相手との勝ち負け
       const v = result.versus;
@@ -575,7 +590,7 @@ export function createRenderer(canvas) {
   }
 
   // 1フレーム描く。alpha = 「次のステップまでどれだけ進んだか」(0〜1)で、動きを滑らかにする。
-  function draw({ state, p, alpha, frameDt, result, showZones, showMarkers, showWind, overlay = null, assist = null, other = null, gauge = null, versusHint = false }) {
+  function draw({ state, p, alpha, frameDt, result, showZones, showMarkers, showWind, overlay = null, assist = null, other = null, versusHint = false, minimap = false }) {
     const py = state.prevY + (state.y - state.prevY) * alpha;
     const px = state.prevX + (state.x - state.prevX) * alpha;
     camY += (py - camY) * (1 - Math.exp(-frameDt * 12)); // カメラはなめらかに追従
@@ -600,22 +615,11 @@ export function createRenderer(canvas) {
       else drawTutorial(overlay.step);
       return;
     }
-    drawHud(state, p, other, gauge);
-    if (gauge && gauge.me >= 1 && state.phase === 'running' && !state.cleared) {   // 満タン: キャラの上に案内
-      const k = 0.7 + 0.3 * Math.sin(performance.now() / 120);
-      ctx.globalAlpha = k;
-      text('キャラをタップで妨害!', px, sy(py) - SIZE - 14, 15, '#ffd54a', 'center', true);
-      ctx.globalAlpha = 1;
-    }
+    drawHud(state, p, other);
+    if (minimap) drawMinimap(state, p, other, py);
     if (state.phase === 'ready') drawReady(state, versusHint);
     if (result) drawResult(result);
   }
 
-  // キャラの当たり(タップ判定)の四角。妨害を出すとき「キャラをタップ」したかの判定に使う(指の太さぶん、少し広め)。
-  function playerRect(state) {
-    const m = 14;
-    return { x: state.x - SIZE / 2 - m, y: sy(state.y) - SIZE - m, w: SIZE + m * 2, h: SIZE + m * 2 };
-  }
-
-  return { toLogical, addMarker, snapCamera, draw, playerRect };
+  return { toLogical, addMarker, snapCamera, draw };
 }

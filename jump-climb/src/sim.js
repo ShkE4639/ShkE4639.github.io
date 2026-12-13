@@ -99,6 +99,7 @@ export function createState() {
     bumps: 0,            // ブロックに頭をぶつけた回数(効果音用)
     rejects: 0,          // 「上すぎて無視したタップ」の回数
     rejectEvent: null,   // 直前に無視したタップ { n, x, y }(演出用)
+    ride: null,          // 乗っている動くブロック(なければ null)。乗っている間は onGround=true として扱う
     maxY: 0,
   };
 }
@@ -122,6 +123,7 @@ function doJump(s, p, tapX, tapY) {
   s.vy = p.v0 * (1 - p.sideLoss * n);       // 斜めほど低くなる
   s.vx = tilt === 0 ? 0 : -tilt * p.sideSpeed; // タップと反対向きへ。斜めほど横に速い(真下なら 0)
   s.onGround = false;
+  s.ride = null;                            // ブロックの上から跳んだら、ブロックを離れる
   s.falling = false;
   s.fallSteps = 0;
   s.pending = null;
@@ -145,6 +147,29 @@ function bumpFromBelow(s, o, ox, prevT) {
     s.vy = 0;
     s.bumps++;
   }
+}
+
+// 動くブロックの上に着地する判定(落下中だけ)。前のステップでブロックの上面より上にいて、いま上面に届いた/めり込んだら着地。
+// 乗れるのは動くブロックだけ(固定ブロックと妨害ブロックは、落下中は通り抜ける)。
+function landOnMovingBlock(s, p) {
+  const half = WORLD.playerSize / 2;
+  for (const o of p.obstacles) {
+    if (o.kind !== 'move') continue;
+    const top = o.y + o.h;
+    const ox = blockX(o, s.step);
+    if (s.prevY >= top - EPS && s.y <= top && s.x + half > ox && s.x - half < ox + o.w) {
+      s.y = top;
+      s.vy = 0;
+      s.vx = 0;
+      s.onGround = true;
+      s.ride = o;
+      s.falling = false;
+      s.fallSteps = 0;
+      s.pending = null;
+      return true;
+    }
+  }
+  return false;
 }
 
 function collideObstacles(s, p) {
@@ -216,6 +241,13 @@ export function step(s, p, tap) {
     }
   }
 
+  // 1.5 動くブロックに乗っているあいだは、ブロックと一緒に横へ運ばれる
+  if (s.ride && s.onGround) {
+    s.x += blockX(s.ride, s.step) - blockX(s.ride, s.step - 1);
+    if (s.x < p.xMin) s.x = p.xMin;
+    if (s.x > p.xMax) s.x = p.xMax;
+  }
+
   // 2. 物理(等加速度運動を厳密に1ステップ進める)
   if (!s.onGround) {
     const rising = s.vy > 0;
@@ -240,8 +272,10 @@ export function step(s, p, tap) {
       s.pending = null;
     }
 
+    // 動くブロックの上に着地(落下中だけ)
+    if (!rising && landOnMovingBlock(s, p)) { /* 着地した */ }
     // 着地
-    if (s.y <= 0 && s.vy <= 0) {
+    else if (s.y <= 0 && s.vy <= 0) {
       s.y = 0;
       s.vy = 0;
       s.vx = 0;

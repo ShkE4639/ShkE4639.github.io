@@ -14,18 +14,16 @@
 //   margin     ブロックをよけるときの、余分な余裕(px)。大きいほど大きく避ける
 //   blunder    ブロックを見落とす確率(見落とすと、真上に跳んでぶつかる)
 //   patience   動くブロックが真上にいるとき、通り過ぎるのを待つ最大ステップ数(待ちきれなくなったら跳ぶ)
-//   attackMin  妨害ゲージが満タンになってから、妨害を出すまでの待ち(ステップ)の最小  attackSpread そのばらつき
 
 import { WORLD, STEP } from './config.js';
 import { createState, step } from './sim.js';
 import { blockX } from './stage.js';
-import { isFull } from './interfere.js';
 
 export const LEVELS = [
-  { name: '弱い',   reaction: 11, spread: 5, miss: 0.12, missExtra: 6,  startDelay: 40, groundWait: 14, margin: 18, blunder: 0.15, patience: 3, attackMin: 150, attackSpread: 90 },
-  { name: '普通',   reaction: 7,  spread: 4, miss: 0.06, missExtra: 6,  startDelay: 25, groundWait: 8,  margin: 8,  blunder: 0.05, patience: 5, attackMin: 100, attackSpread: 60 },
-  { name: 'やや強い', reaction: 5, spread: 3, miss: 0.03, missExtra: 5, startDelay: 20, groundWait: 6, margin: 6, blunder: 0.02, patience: 6, attackMin: 60, attackSpread: 40 },
-  { name: '強い',   reaction: 3,  spread: 2, miss: 0.01, missExtra: 4,  startDelay: 15, groundWait: 4,  margin: 4,  blunder: 0, patience: 6, attackMin: 30, attackSpread: 30 },
+  { name: '弱い',   reaction: 11, spread: 5, miss: 0.12, missExtra: 6,  startDelay: 40, groundWait: 14, margin: 18, blunder: 0.15, patience: 3 },
+  { name: '普通',   reaction: 7,  spread: 4, miss: 0.06, missExtra: 6,  startDelay: 25, groundWait: 8,  margin: 8,  blunder: 0.05, patience: 5 },
+  { name: 'やや強い', reaction: 5, spread: 3, miss: 0.03, missExtra: 5, startDelay: 20, groundWait: 6, margin: 6, blunder: 0.02, patience: 6 },
+  { name: '強い',   reaction: 3,  spread: 2, miss: 0.01, missExtra: 4,  startDelay: 15, groundWait: 4,  margin: 4,  blunder: 0, patience: 6 },
 ];
 
 // 小さな乱数(mulberry32)。seed が同じなら、同じ並びが出る。
@@ -41,7 +39,7 @@ function makeRng(seed) {
 
 export function createBot(levelIndex, seed) {
   const lv = LEVELS[Math.max(0, Math.min(LEVELS.length - 1, levelIndex))];
-  return { lv, rnd: makeRng(seed), wait: 0, delay: null, waited: 0, atkWait: null };
+  return { lv, rnd: makeRng(seed), wait: 0, delay: null, waited: 0 };
 }
 
 // 動くブロックが、いま跳んだら頭をぶつける位置に来るなら true。
@@ -141,13 +139,6 @@ export function botTap(bot, s, p) {
 }
 
 // 妨害を出すか。ゲージが満タンになったら、少し間をおいて出す(間は強さで変わる)。毎ステップ呼ぶ。
-export function botWantsAttack(bot, gauge) {
-  if (!isFull(gauge)) { bot.atkWait = null; return false; }
-  if (bot.atkWait === null) bot.atkWait = bot.lv.attackMin + Math.floor(bot.rnd() * bot.lv.attackSpread);
-  if (--bot.atkWait > 0) return false;
-  bot.atkWait = null;
-  return true;
-}
 
 // ライバル本体(sim の状態 + bot)。影(shadow.js)と同じ形で、同じように扱える。
 export function createRival(levelIndex, seed) {

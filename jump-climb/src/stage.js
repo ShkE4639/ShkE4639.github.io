@@ -45,7 +45,7 @@ export const OBSTACLES = [
 ];
 
 // ステージの版。ブロックの配置や動きを変えたら 1 つ上げる(古いベストタイム・影の記録と混ざらないようにするため)。
-export const STAGE_VERSION = 2;
+export const STAGE_VERSION = 3;
 
 // 境界線の位置(lineL, lineR)に合わせて、実際の座標(x, y, w, h)に直す。
 export function buildObstacles(lineL, lineR) {

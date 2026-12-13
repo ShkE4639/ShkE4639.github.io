@@ -9,8 +9,7 @@ import { createAssist, updateAssist, ASSIST, MSG_LAND } from '../src/assist.js';
 import { createDemo, demoStep, TUTORIAL } from '../src/demo.js';
 import { createShadow, stepShadow } from '../src/shadow.js';
 import { createWatcher, collectEvents } from '../src/sfxevents.js';
-import { createRival, stepRival, compareRun, botWantsAttack, createBot, LEVELS } from '../src/rival.js';
-import { createGauge, updateGauge, isFull, spend, GAUGE } from '../src/interfere.js';
+import { createRival, stepRival, compareRun, createBot, LEVELS } from '../src/rival.js';
 
 const TAP = { x: 180, y: 400 }; // キャラの真下(キャラの初期位置は x=180)
 
@@ -199,7 +198,6 @@ const values = { ...defaultValues(), useObstacles: 0 };
   assert.equal(v.jumpHeight, 200);
   assert.equal(v.deadZone, 30);
   assert.equal(v.showZones, 1);
-  assert.equal(v.useObstacles, 1);
   const crazy = sanitizeValues({ deadZone: 9999, fallGravityMult: -5 });
   assert.equal(crazy.deadZone, 80);
   assert.equal(crazy.fallGravityMult, 0.6);
@@ -692,7 +690,7 @@ const values = { ...defaultValues(), useObstacles: 0 };
 
 // 30. ライバルは、動くブロックのあるステージでも、妨害を受け続けても、ゴールできる。妨害は、満タンのあとに1回だけ出す
 {
-  const p = deriveParams(defaultValues());     // 障害物あり(動くブロックを含む)
+  const p = deriveParams({ ...defaultValues(), useObstacles: 1 });     // 障害物あり(動くブロックを含む)
   assert.ok(p.obstacles.some((o) => o.kind === 'move'));
   for (let lvl = 0; lvl < LEVELS.length; lvl++) {
     for (let i = 1; i <= 5; i++) {
@@ -707,44 +705,41 @@ const values = { ...defaultValues(), useObstacles: 0 };
       assert.ok(r.s.interfered >= 1);
     }
   }
-  // 妨害を出すタイミング: 満タンでなければ出さない。満タンなら、強さに応じた待ちのあと1回だけ
-  const bot = createBot(3, 1);
-  const g = createGauge();
-  for (let i = 0; i < 500; i++) assert.equal(botWantsAttack(bot, g), false);
-  g.value = GAUGE.need;
-  let fired = 0; let at = -1;
-  for (let i = 0; i < 500; i++) if (botWantsAttack(bot, g)) { fired++; at = i; if (fired === 1) spend(g); }
-  assert.equal(fired, 1);
-  assert.ok(at >= LEVELS[3].attackMin - 1 && at <= LEVELS[3].attackMin + LEVELS[3].attackSpread, `強い: ${at} ステップ目に出した`);
-  console.log('OK  ライバル: 動くブロックあり・妨害を受け続けても全強さでゴール。妨害は満タン後に1回');
+  console.log('OK  ライバル: 動くブロックあり・妨害を受け続けても全強さでゴール');
 }
 
-// 31. 妨害ゲージ: ぴったり=1 まずまず=0.5 遅い=0。満タンで isFull。地面からのジャンプは数えない
-{
-  const p = deriveParams({ ...values, useObstacles: 0 });
-  const lineY = WORLD.height * WORLD.playerScreenYRatio;
-  const g = createGauge();
-  const s = createState();
-  const tick = (tap) => { step(s, p, tap); return updateGauge(g, s); };
-  assert.equal(tick({ x: 180, y: lineY + 60 }), 0, '地面からのジャンプは数えない');
-  // 落ちはじめから n ステップ目に押す → 遅れ n/60 秒
-  const airJump = (lateSteps) => {
-    while (!s.falling) tick(null);
-    for (let i = 0; i < lateSteps; i++) tick(null);
-    return tick({ x: 180, y: lineY + 60 });
-  };
-  assert.equal(airJump(1), GAUGE.perfectGain, 'ぴったり');
-  assert.equal(airJump(5), GAUGE.goodGain, 'まずまず(0.083秒)');
-  assert.equal(airJump(12), 0, '遅い');
-  assert.equal(g.value, GAUGE.perfectGain + GAUGE.goodGain);
-  g.value = GAUGE.need - 0.5;
-  assert.equal(isFull(g), false);
-  airJump(1);
-  assert.equal(isFull(g), true);
-  assert.equal(g.value, GAUGE.need, '満タンを超えない');
-  spend(g);
-  assert.equal(g.value, 0);
-  console.log('OK  妨害ゲージ: ぴったり/まずまず/遅い、満タン、消費');
-}
 
 console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);
+
+// 31. 動くブロックに乗れる: 落下中に上から着地 → ブロックと一緒に動く → タップで跳んで離れる。固定ブロックは落下中も通り抜ける
+{
+  const p = deriveParams({ ...values, useObstacles: 1 });
+  const mv = p.obstacles.find((o) => o.kind === 'move');
+  const top = mv.y + mv.h;
+  const s = createState();
+  s.phase = 'running'; s.startStep = 0;
+  s.onGround = false; s.falling = true;
+  s.y = top + 30; s.vy = -50;
+  s.x = blockX(mv, 0) + mv.w / 2;
+  let n = 0;
+  while (!s.onGround && n++ < 200) step(s, p, null);
+  assert.ok(s.onGround && s.ride === mv, '動くブロックの上に着地');
+  assert.equal(s.y, top);
+  const off = s.x - blockX(mv, s.step);
+  for (let i = 0; i < 120; i++) {
+    step(s, p, null);
+    assert.ok(Math.abs(s.x - (blockX(mv, s.step) + off)) < 1e-6, 'ブロックと一緒に横へ運ばれる');
+    assert.equal(s.y, top);
+  }
+  step(s, p, { x: s.x, y: WORLD.height * 0.6 });      // 真下タップ → 跳ぶ
+  assert.equal(s.ride, null);
+  assert.ok(!s.onGround && s.vy > 0, 'ブロックの上から跳べる');
+  // 固定ブロックは、落下中は通り抜ける(乗れない)
+  const fx = p.obstacles.find((o) => o.kind === 'fixed');
+  const s2 = createState();
+  s2.onGround = false; s2.falling = true; s2.vy = -100;
+  s2.y = fx.y + fx.h + 40; s2.x = fx.x + fx.w / 2;
+  for (let i = 0; i < 60; i++) step(s2, p, null);
+  assert.ok(s2.y < fx.y, '固定ブロックは通り抜ける');
+  console.log('OK  動くブロックに乗れる(着地・運ばれる・跳べる)。固定ブロックは通り抜け');
+}
