@@ -1,8 +1,8 @@
 // render.js — 画面に描くだけ。ゲームの状態は読むだけで、書き換えない。
 // カメラの動きや補間は「見た目だけ」の話なので、ここで完結させる(simには影響しない)。
 
-import { WORLD } from './config.js';
-import { elapsedSeconds } from './sim.js';
+import { WORLD, STEP } from './config.js';
+import { elapsedSeconds, isActive } from './sim.js';
 import { blockX } from './stage.js';
 import { TUTORIAL } from './demo.js';
 import { OPPONENTS } from './config.js';
@@ -164,6 +164,26 @@ export function createRenderer(canvas) {
     }
   }
 
+  // アイテム(取っていないものだけ)。ふわふわ上下して光る。
+  const ITEM_STYLE = {
+    high: { label: '高', color: '#ffd54a', name: '高く跳べる' },
+    pass: { label: '抜', color: '#7fe3ff', name: 'すり抜け' },
+  };
+  function drawItems(p, taken) {
+    const t = performance.now() / 1000;
+    p.items.forEach((it, i) => {
+      if (taken.includes(i)) return;
+      const y = sy(it.y) + Math.sin(t * 3 + i) * 3;
+      if (y < -30 || y > H + 30) return;
+      const st = ITEM_STYLE[it.kind];
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.beginPath(); ctx.arc(it.x, y, 22 + Math.sin(t * 4 + i) * 2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = st.color;
+      ctx.beginPath(); ctx.arc(it.x, y, 15, 0, Math.PI * 2); ctx.fill();
+      text(st.label, it.x, y + 5, 15, '#1b2236', 'center', true);
+    });
+  }
+
   // 妨害で出たブロック。予告のあいだ(まだ当たらない)は点線で点滅、出てからは塗りつぶし。
   //   incoming=true: 自分に向けられた妨害(ピンク) / false: 自分が相手に出した妨害(水色)
   function drawExtras(list, step, incoming) {
@@ -245,7 +265,10 @@ export function createRenderer(canvas) {
     drawWalls(p, showZones);
 
     // 障害物
+    if (isActive(state, 'pass')) ctx.globalAlpha = 0.35;   // すり抜け中は、ブロックをうすく見せる
     drawObstacles(p, state.step);
+    ctx.globalAlpha = 1;
+    drawItems(p, state.taken);
     drawExtras(state.extras, state.step, true);                       // 自分に向けられた妨害
     if (other && other.kind === 'rival') drawExtras(other.s.extras, other.s.step, false); // 自分が出した妨害
 
@@ -274,7 +297,13 @@ export function createRenderer(canvas) {
     // キャラ(緑=タップ有効 / 橙=無効)
     const valid = state.onGround || (state.falling && state.fallSteps <= p.windowSteps);
     ctx.fillStyle = valid ? COLOR.valid : COLOR.invalid;
+    if (isActive(state, 'pass')) ctx.globalAlpha = 0.55;     // すり抜け中は半透明
     ctx.fillRect(px - SIZE / 2, sy(py) - SIZE, SIZE, SIZE);
+    ctx.globalAlpha = 1;
+    if (isActive(state, 'high')) {                           // 高く跳べる中は、足元に黄色い輪
+      ctx.strokeStyle = '#ffd54a'; ctx.lineWidth = 3;
+      ctx.strokeRect(px - SIZE / 2 - 3, sy(py) - SIZE - 3, SIZE + 6, SIZE + 6);
+    }
 
     // 有効時間を絞っているとき: 残り時間のゲージ
     if (Number.isFinite(p.windowSteps) && state.falling) {
@@ -434,6 +463,11 @@ export function createRenderer(canvas) {
       ctx.fillStyle = o.kind === 'move' ? '#ff9a3c' : '#ff5a7a';
       ctx.fillRect(MM.x + 1, yOf(o.y), MM.w - 2, 2);
     }
+    p.items.forEach((it, i) => {                     // アイテム(取ったら消える)
+      if (state.taken.includes(i)) return;
+      ctx.fillStyle = ITEM_STYLE[it.kind].color;
+      ctx.fillRect(xOf(it.x) - 1, yOf(it.y) - 1, 3, 3);
+    });
     ctx.fillStyle = '#ffd54a';                       // ゴールの線
     ctx.fillRect(MM.x - 2, MM.y, MM.w + 4, 2);
     // いまの画面の範囲
@@ -466,6 +500,13 @@ export function createRenderer(canvas) {
     }
     if (state.lastTilt !== null) {
       text(`直前: ${tiltLabel(state.lastTilt)}`, 10, 110, 13, '#cfe8ff');
+    }
+    let ey = 142;                                     // 効果中のアイテム(残り秒数)
+    for (const kind of ['high', 'pass']) {
+      if (!isActive(state, kind)) continue;
+      const left = (state.effects[kind] - state.step) * STEP;
+      text(`${ITEM_STYLE[kind].name} ${left.toFixed(1)}秒`, 10, ey, 14, ITEM_STYLE[kind].color, 'left', true);
+      ey += 18;
     }
     if (other) {                                     // 相手との高さの差(+ならリード)
       const diff = Math.round(state.y - other.s.y);
@@ -505,6 +546,7 @@ export function createRenderer(canvas) {
     if (versusHint) {                                // バトルだけ、障害物の説明
       text('赤いブロック: 上昇中だけ当たる(落下中は通り抜け)', W / 2, y + 116, 12, '#ff9fb2', 'center');
       text('橙のブロック: 左右に動く(上に乗れる)', W / 2, y + 134, 12, '#ffcf8a', 'center');
+      text('丸いアイテムを取ると、しばらく効果が出る(高=高く跳べる / 抜=すり抜け)', W / 2, y + 152, 12, '#ffd54a', 'center');
     }
   }
 

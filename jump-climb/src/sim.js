@@ -10,7 +10,7 @@
 //       描画側で上下を反転する。画面の横幅=世界の横幅なので、タップの x がそのまま使える。
 
 import { STEP, WORLD } from './config.js';
-import { buildObstacles, blockX } from './stage.js';
+import { buildObstacles, blockX, ITEMS } from './stage.js';
 
 const EPS = 1e-9;
 
@@ -42,6 +42,7 @@ export function deriveParams(values) {
     onlyBelow: values.onlyBelowTap === 1,
     tapLineY: WORLD.height * WORLD.playerScreenYRatio,
     // 障害物(ステージの高さより上にあるものは使わない)
+    items: values.useObstacles === 1 ? ITEMS.filter((it) => it.y < values.stageHeight) : [],
     obstacles: values.useObstacles === 1
       ? buildObstacles(values.wallInset, WORLD.width - values.wallInset).filter((o) => o.y < values.stageHeight)
       : [],
@@ -99,9 +100,33 @@ export function createState() {
     bumps: 0,            // ブロックに頭をぶつけた回数(効果音用)
     rejects: 0,          // 「上すぎて無視したタップ」の回数
     rejectEvent: null,   // 直前に無視したタップ { n, x, y }(演出用)
+    taken: [],           // 取ったアイテム(p.items の番号)
+    effects: { high: 0, pass: 0 }, // 効果が切れるステップ(いまのステップより大きければ効果中)
+    itemEvent: null,     // 直前に取ったアイテム { n, kind }(音・演出用)
     ride: null,          // 乗っている動くブロック(なければ null)。乗っている間は onGround=true として扱う
     maxY: 0,
   };
+}
+
+// アイテム。durationSteps=効果の長さ(ステップ。60=1秒) highBoost=ジャンプの初速の倍率(高さは約その2乗) radius=取れる範囲(px)
+export const ITEM = { durationSteps: 480, highBoost: 1.25, radius: 18 };
+export const isActive = (s, kind) => s.effects[kind] > s.step;
+
+// アイテムを取る判定(キャラの四角と、アイテムの円が重なったら取る)
+function pickItems(s, p) {
+  const half = WORLD.playerSize / 2;
+  const cy = s.y + half;
+  for (let i = 0; i < p.items.length; i++) {
+    if (s.taken.includes(i)) continue;
+    const it = p.items[i];
+    const dx = Math.max(0, Math.abs(it.x - s.x) - half);
+    const dy = Math.max(0, Math.abs(it.y - cy) - half);
+    if (dx * dx + dy * dy <= ITEM.radius * ITEM.radius) {
+      s.taken.push(i);
+      s.effects[it.kind] = s.step + ITEM.durationSteps;
+      s.itemEvent = { n: s.taken.length, kind: it.kind };
+    }
+  }
 }
 
 function canJump(s, p) {
@@ -120,7 +145,7 @@ function doJump(s, p, tapX, tapY) {
   const n = tilt < 0 ? -tilt : tilt;
   s.lastJumpY = s.y;
   s.lastTilt = tilt;
-  s.vy = p.v0 * (1 - p.sideLoss * n);       // 斜めほど低くなる
+  s.vy = p.v0 * (1 - p.sideLoss * n) * (isActive(s, 'high') ? ITEM.highBoost : 1); // 「高く跳べる」中は初速アップ       // 斜めほど低くなる
   s.vx = tilt === 0 ? 0 : -tilt * p.sideSpeed; // タップと反対向きへ。斜めほど横に速い(真下なら 0)
   s.onGround = false;
   s.ride = null;                            // ブロックの上から跳んだら、ブロックを離れる
@@ -262,7 +287,7 @@ export function step(s, p, tap) {
     if (s.x > p.xMax) { s.x = p.xMax; s.vx = 0; }
 
     // 障害物(上昇中だけ当たる。落下中は通り抜ける)
-    if (rising) collideObstacles(s, p);
+    if (rising && !isActive(s, 'pass')) collideObstacles(s, p); // 「すり抜け」中は、どのブロックにも当たらない
 
     // 頂点を過ぎた瞬間
     if (!s.falling && s.vy <= EPS) {
@@ -273,7 +298,7 @@ export function step(s, p, tap) {
     }
 
     // 動くブロックの上に着地(落下中だけ)
-    if (!rising && landOnMovingBlock(s, p)) { /* 着地した */ }
+    if (!rising && !isActive(s, 'pass') && landOnMovingBlock(s, p)) { /* 着地した */ }
     // 着地
     else if (s.y <= 0 && s.vy <= 0) {
       s.y = 0;
@@ -285,6 +310,8 @@ export function step(s, p, tap) {
       s.pending = null;
     }
   }
+
+  if (p.items.length) pickItems(s, p);
 
   // 3. ゴール判定
   if (s.y > s.maxY) s.maxY = s.y;

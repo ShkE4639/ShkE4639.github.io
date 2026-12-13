@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { STEP, WORLD, PARAM_DEFS, OPPONENTS, defaultValues, sanitizeValues, gameplayKey, DISPLAY_KEYS } from '../src/config.js';
-import { deriveParams, tiltFromDx, createState, step, runLog, elapsedSeconds, addInterference, INTERFERE } from '../src/sim.js';
+import { deriveParams, tiltFromDx, createState, step, runLog, elapsedSeconds, addInterference, INTERFERE, ITEM, isActive } from '../src/sim.js';
 import { OBSTACLES, buildObstacles, blockX } from '../src/stage.js';
 import { createAssist, updateAssist, ASSIST, MSG_LAND } from '../src/assist.js';
 import { createDemo, demoStep, TUTORIAL } from '../src/demo.js';
@@ -742,4 +742,44 @@ console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);
   for (let i = 0; i < 60; i++) step(s2, p, null);
   assert.ok(s2.y < fx.y, '固定ブロックは通り抜ける');
   console.log('OK  動くブロックに乗れる(着地・運ばれる・跳べる)。固定ブロックは通り抜け');
+}
+
+// 32. アイテム: 取ると効果が出て、時間で切れる。高く跳べる=初速アップ、すり抜け=ブロックに当たらない。取ったものは消える。決定的
+{
+  const p = deriveParams({ ...values, useObstacles: 1 });
+  assert.ok(p.items.length >= 2 && p.items.some((i) => i.kind === 'high') && p.items.some((i) => i.kind === 'pass'));
+  assert.equal(deriveParams({ ...values, useObstacles: 0 }).items.length, 0, 'タイムアタックにはアイテムなし');
+  const place = (kind) => {
+    const i = p.items.findIndex((it) => it.kind === kind);
+    const s = createState();
+    s.phase = 'running'; s.startStep = 0; s.onGround = false; s.falling = true;
+    s.x = p.items[i].x; s.y = p.items[i].y - 16 + 10; s.vy = -10; // 重なる位置
+    return { s, i };
+  };
+  // 高く跳べる
+  const h = place('high');
+  step(h.s, p, null);
+  assert.deepEqual(h.s.taken, [h.i]);
+  assert.ok(isActive(h.s, 'high') && !isActive(h.s, 'pass'));
+  assert.equal(h.s.itemEvent.kind, 'high');
+  step(h.s, p, { x: h.s.x, y: 400 });
+  assert.ok(Math.abs(h.s.vy - p.v0 * ITEM.highBoost) < p.g * STEP * 2, '初速が上がる');
+  for (let i = 0; i < ITEM.durationSteps + 5; i++) step(h.s, p, null);
+  assert.ok(!isActive(h.s, 'high'), '時間で切れる');
+  assert.equal(h.s.taken.length, 1, '同じアイテムは2回取れない');
+  // すり抜け: 真上のブロックに頭をぶつけない / 動くブロックにも乗らない
+  const pa = place('pass');
+  step(pa.s, p, null);
+  assert.ok(isActive(pa.s, 'pass'));
+  const blk = p.obstacles.find((o) => o.kind === 'fixed' && o.y > pa.s.y + 40);
+  const s2 = createState(); s2.phase = 'running'; s2.startStep = 0; s2.onGround = false; s2.falling = true;
+  s2.effects.pass = 100000; s2.x = blk.x + blk.w / 2; s2.y = blk.y - 60; s2.vy = 1000;
+  const b0 = s2.bumps;
+  for (let i = 0; i < 40; i++) step(s2, p, null);
+  assert.equal(s2.bumps, b0);
+  assert.ok(s2.y > blk.y + blk.h, 'すり抜けて上へ');
+  // 決定的
+  const run = () => { const q = createState(); for (let i = 0; i < 600; i++) step(q, p, i % 20 === 0 ? { x: q.x, y: 400 } : null); return [q.y, q.taken.length]; };
+  assert.deepEqual(run(), run());
+  console.log('OK  アイテム: 取得・効果(高く跳べる/すり抜け)・時間切れ・1回だけ・タイムアタックには無し');
 }

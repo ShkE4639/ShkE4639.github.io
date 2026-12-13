@@ -6,10 +6,11 @@
 //   land    着地した
 //   bump    ブロックに頭をぶつけた
 //   reject  上すぎて無視されたタップ
+//   item    アイテムを取った
 //   clear   ゴールした
 
 export function createWatcher() {
-  return { state: null, jumps: 0, bumps: 0, rejects: 0, onGround: true, cleared: false };
+  return { state: null, jumps: 0, bumps: 0, rejects: 0, items: 0, onGround: true, cleared: false };
 }
 
 export function collectEvents(w, s) {
@@ -19,6 +20,7 @@ export function collectEvents(w, s) {
     w.jumps = s.jumpEvent ? s.jumpEvent.n : 0;
     w.bumps = s.bumps;
     w.rejects = s.rejects;
+    w.items = s.itemEvent ? s.itemEvent.n : 0;
     w.onGround = s.onGround;
     w.cleared = s.cleared;
     return [];
@@ -30,6 +32,7 @@ export function collectEvents(w, s) {
   }
   if (s.bumps !== w.bumps) { w.bumps = s.bumps; out.push({ name: 'bump' }); }
   if (s.rejects !== w.rejects) { w.rejects = s.rejects; out.push({ name: 'reject' }); }
+  if (s.itemEvent && s.itemEvent.n !== w.items) { w.items = s.itemEvent.n; out.push({ name: 'item', kind: s.itemEvent.kind }); }
   if (!w.onGround && s.onGround && s.jumps > 0) out.push({ name: 'land' });
   w.onGround = s.onGround;
   if (s.cleared && !w.cleared) out.push({ name: 'clear' });
