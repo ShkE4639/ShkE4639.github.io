@@ -70,6 +70,7 @@ function newRun() {
   assist = practice ? createAssist({ ring: true, land: true, wall: true }) : null; // 補助表示は練習だけ
   state = createState();
   other = loadOther();
+  if (other && other.kind === 'rival') other.run.s.taken = state.taken; // アイテムは自分と相手で共有(先に取ったほうのもの)
   rec = createRecorder(values);
   result = null;
   input.clear();

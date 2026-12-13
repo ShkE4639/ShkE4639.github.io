@@ -241,6 +241,20 @@ export function createRenderer(canvas) {
     ctx.setLineDash([4, 3]);
     ctx.strokeRect(hx - SIZE / 2 + 1, y - SIZE + 1, SIZE - 2, SIZE - 2);
     ctx.setLineDash([]);
+    drawEffectLook(sh, hx, y, 1);
+  }
+
+  // アイテムの効果中の見た目(自分も相手も同じ): 高く跳べる=黄色い枠 / すり抜け=半透明
+  function drawEffectLook(s, x, y, alpha) {
+    if (isActive(s, 'pass')) {
+      ctx.fillStyle = 'rgba(11,15,30,0.45)';
+      ctx.fillRect(x - SIZE / 2, y - SIZE, SIZE, SIZE);
+    }
+    if (isActive(s, 'high')) {
+      ctx.strokeStyle = '#ffd54a'; ctx.lineWidth = 3; ctx.globalAlpha = alpha;
+      ctx.strokeRect(x - SIZE / 2 - 3, y - SIZE - 3, SIZE + 6, SIZE + 6);
+      ctx.globalAlpha = 1;
+    }
   }
 
   function drawWorld(state, p, py, px, showZones, other, alpha) {

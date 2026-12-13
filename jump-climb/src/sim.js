@@ -100,7 +100,8 @@ export function createState() {
     bumps: 0,            // ブロックに頭をぶつけた回数(効果音用)
     rejects: 0,          // 「上すぎて無視したタップ」の回数
     rejectEvent: null,   // 直前に無視したタップ { n, x, y }(演出用)
-    taken: [],           // 取ったアイテム(p.items の番号)
+    taken: [],           // 取られたアイテム(p.items の番号。相手と共有することがある)
+    itemCount: 0,        // 自分が取った数
     effects: { high: 0, pass: 0 }, // 効果が切れるステップ(いまのステップより大きければ効果中)
     itemEvent: null,     // 直前に取ったアイテム { n, kind }(音・演出用)
     ride: null,          // 乗っている動くブロック(なければ null)。乗っている間は onGround=true として扱う
@@ -113,7 +114,10 @@ export const ITEM = { durationSteps: 480, highBoost: 1.25, radius: 18 };
 export const isActive = (s, kind) => s.effects[kind] > s.step;
 
 // アイテムを取る判定(キャラの四角と、アイテムの円が重なったら取る)
+// 効果が切れるまで、次のアイテムは取れない(通っても、そのまま通り抜ける。アイテムも消えない)。
+// s.taken は、自分と相手で同じ配列を共有できる(main.js)。先に取ったほうのものになり、取られたアイテムは両方から消える。
 function pickItems(s, p) {
+  if (isActive(s, 'high') || isActive(s, 'pass')) return;
   const half = WORLD.playerSize / 2;
   const cy = s.y + half;
   for (let i = 0; i < p.items.length; i++) {
@@ -124,7 +128,9 @@ function pickItems(s, p) {
     if (dx * dx + dy * dy <= ITEM.radius * ITEM.radius) {
       s.taken.push(i);
       s.effects[it.kind] = s.step + ITEM.durationSteps;
-      s.itemEvent = { n: s.taken.length, kind: it.kind };
+      s.itemCount++;
+      s.itemEvent = { n: s.itemCount, kind: it.kind };
+      return;                                  // 1つ取ったら、このステップはここまで
     }
   }
 }

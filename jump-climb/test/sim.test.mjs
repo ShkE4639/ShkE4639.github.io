@@ -783,3 +783,27 @@ console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);
   assert.deepEqual(run(), run());
   console.log('OK  アイテム: 取得・効果(高く跳べる/すり抜け)・時間切れ・1回だけ・タイムアタックには無し');
 }
+
+// 33. アイテム: 効果中は次のアイテムを取れない(通り抜けて、アイテムも残る)。相手と取られた印を共有すると、先に取ったほうのものになる
+{
+  const p = deriveParams({ ...values, useObstacles: 1 });
+  const at = (s, it) => { s.x = it.x; s.y = it.y - 16 + 10; s.vy = -10; s.falling = true; s.onGround = false; };
+  const s = createState(); s.phase = 'running'; s.startStep = 0;
+  at(s, p.items[0]); step(s, p, null);
+  assert.deepEqual(s.taken, [0]);
+  at(s, p.items[1]); step(s, p, null);
+  assert.deepEqual(s.taken, [0], '効果中は取れない(アイテムも残る)');
+  s.effects.high = 0; s.effects.pass = 0;       // 効果が切れたら取れる
+  at(s, p.items[1]); step(s, p, null);
+  assert.deepEqual(s.taken, [0, 1]);
+  // 共有: 相手が取ったアイテムは、自分は取れない
+  const me = createState(); const rv = createState();
+  me.phase = rv.phase = 'running'; me.startStep = rv.startStep = 0;
+  rv.taken = me.taken;
+  at(rv, p.items[2]); step(rv, p, null);
+  at(me, p.items[2]); step(me, p, null);
+  assert.deepEqual(me.taken, [2]);
+  assert.equal(me.itemCount, 0, '自分は取っていない');
+  assert.equal(rv.itemCount, 1);
+  console.log('OK  アイテム: 効果中は取れない・相手と共有(先に取ったほうのもの)');
+}
