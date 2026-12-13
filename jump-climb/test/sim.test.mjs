@@ -9,7 +9,7 @@ import { createAssist, updateAssist, ASSIST, MSG_LAND } from '../src/assist.js';
 import { createDemo, demoStep, TUTORIAL } from '../src/demo.js';
 import { createShadow, stepShadow } from '../src/shadow.js';
 import { createWatcher, collectEvents } from '../src/sfxevents.js';
-import { createRival, stepRival, compareRun, createBot, LEVELS } from '../src/rival.js';
+import { createRival, stepRival, compareRun, createBot, botTap, LEVELS } from '../src/rival.js';
 
 const TAP = { x: 180, y: 400 }; // キャラの真下(キャラの初期位置は x=180)
 
@@ -806,4 +806,17 @@ console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);
   assert.equal(me.itemCount, 0, '自分は取っていない');
   assert.equal(rv.itemCount, 1);
   console.log('OK  アイテム: 効果中は取れない・相手と共有(先に取ったほうのもの)');
+}
+
+// 34. ライバルは、すり抜け中はブロックをよけずに真上へ跳ぶ
+{
+  const p = deriveParams({ ...values, useObstacles: 1 });
+  const fx = p.obstacles.find((o) => o.kind === 'fixed');
+  const mk = () => { const s = createState(); s.phase = 'running'; s.startStep = 0; s.onGround = true; s.x = fx.x + fx.w / 2; s.y = fx.y - 80; return s; };
+  const tapOf = (s) => { const b = createBot(3, 1); b.wait = 99; let t = null; for (let i = 0; i < 5 && !t; i++) t = botTap(b, s, p); return t; };
+  const normal = tapOf(mk());
+  assert.ok(Math.abs(normal.x - mk().x) > 1, '通常はブロックをよける');
+  const s = mk(); s.effects.pass = 100000;
+  assert.equal(tapOf(s).x, s.x, 'すり抜け中は真上');
+  console.log('OK  ライバル: すり抜け中はブロックをよけない');
 }

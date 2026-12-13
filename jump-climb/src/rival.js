@@ -16,7 +16,7 @@
 //   patience   動くブロックが真上にいるとき、通り過ぎるのを待つ最大ステップ数(待ちきれなくなったら跳ぶ)
 
 import { WORLD, STEP } from './config.js';
-import { createState, step } from './sim.js';
+import { createState, step, isActive } from './sim.js';
 import { blockX } from './stage.js';
 
 export const LEVELS = [
@@ -84,6 +84,7 @@ function aim(bot, s, p) {
   const { lv, rnd } = bot;
   const half = WORLD.playerSize / 2;
   const y = p.tapLineY + 60;                       // 足元より下(「下だけ有効」でも通る)
+  if (isActive(s, 'pass')) return { x: s.x, y };   // すり抜け中は、ブロックを気にせず真上へ
   let x = s.x;
   const dodge = dodgeExtra(bot, s, p);             // 妨害ブロックは、見落とさない
   if (dodge !== null) return { x: dodge, y };
@@ -99,7 +100,7 @@ function aim(bot, s, p) {
 
 // 押すか、動くブロックが通り過ぎるのを待つか。待つのは patience ステップまで。
 function tapOrWait(bot, s, p) {
-  if (bot.waited < bot.lv.patience && movingBlockAhead(bot, s, p)) {
+  if (bot.waited < bot.lv.patience && !isActive(s, 'pass') && movingBlockAhead(bot, s, p)) {
     bot.waited++;
     return null;
   }
