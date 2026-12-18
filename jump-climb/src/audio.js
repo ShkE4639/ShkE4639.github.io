@@ -85,6 +85,9 @@ export function createAudio() {
       case 'clear':
         CLEAR_NOTES.forEach((f, i) => tone({ type: 'triangle', f0: f, f1: f, dur: 0.22, gain: 0.30 }, { delay: i * 0.09 }));
         break;
+      case 'hit':    // 相手のアイテムの影響を受けた(下がる音)
+        tone({ type: 'square', f0: 520, f1: 180, dur: 0.18, gain: 0.2 });
+        break;
       case 'item':   // アイテムを取った(ピロリン)
         tone({ type: 'triangle', f0: 660, f1: 660, dur: 0.08, gain: 0.26 });
         tone({ type: 'triangle', f0: 990, f1: 990, dur: 0.14, gain: 0.26 }, { delay: 0.07 });

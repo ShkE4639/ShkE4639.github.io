@@ -102,22 +102,30 @@ export function createState() {
     rejectEvent: null,   // 直前に無視したタップ { n, x, y }(演出用)
     taken: [],           // 取られたアイテム(p.items の番号。相手と共有することがある)
     itemCount: 0,        // 自分が取った数
-    effects: { high: 0, pass: 0 }, // 効果が切れるステップ(いまのステップより大きければ効果中)
+    effects: { high: 0, pass: 0, low: 0 }, // 効果が切れるステップ(いまのステップより大きければ効果中)
     itemEvent: null,     // 直前に取ったアイテム { n, kind }(音・演出用)
     ride: null,          // 乗っている動くブロック(なければ null)。乗っている間は onGround=true として扱う
     maxY: 0,
   };
 }
 
-// アイテム。durationSteps=効果の長さ(ステップ。60=1秒) highBoost=ジャンプの初速の倍率(高さは約その2乗) radius=取れる範囲(px)
-export const ITEM = { durationSteps: 480, highBoost: 1.25, radius: 18 };
+// アイテム。durationSteps=効果の長さ(ステップ。60=1秒) highBoost/lowBoost=ジャンプの初速の倍率(高さは約その2乗) radius=取れる範囲(px)
+export const ITEM = { durationSteps: 480, highBoost: 1.25, lowBoost: 0.8, radius: 18 };
 export const isActive = (s, kind) => s.effects[kind] > s.step;
 
 // アイテムを取る判定(キャラの四角と、アイテムの円が重なったら取る)
 // 効果が切れるまで、次のアイテムは取れない(通っても、そのまま通り抜ける。アイテムも消えない)。
 // s.taken は、自分と相手で同じ配列を共有できる(main.js)。先に取ったほうのものになり、取られたアイテムは両方から消える。
+const SELF_EFFECT = { high: 'high', pass: 'pass', bad: 'low' };   // アイテムの種類 → 自分に出る効果
+
+// 取ったアイテムを相手に渡す(slow=相手のジャンプが低くなる / block=相手の頭の上にブロック)。self に効くものは何もしない。
+export function sendItem(kind, target, p) {
+  if (kind === 'slow') target.effects.low = target.step + ITEM.durationSteps;
+  else if (kind === 'block') addInterference(target, p);
+}
+
 function pickItems(s, p) {
-  if (isActive(s, 'high') || isActive(s, 'pass')) return;
+  if (isActive(s, 'high') || isActive(s, 'pass') || isActive(s, 'low')) return;
   const half = WORLD.playerSize / 2;
   const cy = s.y + half;
   for (let i = 0; i < p.items.length; i++) {
@@ -127,7 +135,8 @@ function pickItems(s, p) {
     const dy = Math.max(0, Math.abs(it.y - cy) - half);
     if (dx * dx + dy * dy <= ITEM.radius * ITEM.radius) {
       s.taken.push(i);
-      s.effects[it.kind] = s.step + ITEM.durationSteps;
+      const own = SELF_EFFECT[it.kind];          // 自分に効くアイテムは、ここで効果を始める(slow・block は、相手に渡す。main.js)
+      if (own) s.effects[own] = s.step + ITEM.durationSteps;
       s.itemCount++;
       s.itemEvent = { n: s.itemCount, kind: it.kind };
       return;                                  // 1つ取ったら、このステップはここまで
@@ -151,7 +160,7 @@ function doJump(s, p, tapX, tapY) {
   const n = tilt < 0 ? -tilt : tilt;
   s.lastJumpY = s.y;
   s.lastTilt = tilt;
-  s.vy = p.v0 * (1 - p.sideLoss * n) * (isActive(s, 'high') ? ITEM.highBoost : 1); // 「高く跳べる」中は初速アップ       // 斜めほど低くなる
+  s.vy = p.v0 * (1 - p.sideLoss * n) * (isActive(s, 'high') ? ITEM.highBoost : 1) * (isActive(s, 'low') ? ITEM.lowBoost : 1); // 「高く跳べる」で初速アップ、「低い」(相手のアイテム・罠)でダウン       // 斜めほど低くなる
   s.vx = tilt === 0 ? 0 : -tilt * p.sideSpeed; // タップと反対向きへ。斜めほど横に速い(真下なら 0)
   s.onGround = false;
   s.ride = null;                            // ブロックの上から跳んだら、ブロックを離れる

@@ -45,11 +45,16 @@ export const OBSTACLES = [
 ];
 
 // アイテム(バトルだけ)。キャラが重なると取れて、決まった時間だけ効果が自動で出る。
-//   kind: 'high' = 高く跳べる(ジャンプの初速が上がる) / 'pass' = 障害物をすり抜ける
+//   kind: 'high'  = 高く跳べる(自分。ジャンプの初速が上がる)
+//         'pass'  = 障害物をすり抜ける(自分)
+//         'slow'  = 相手を遅くする(取ると、相手のジャンプが一定時間低くなる)
+//         'block' = 相手の頭の上にブロックを出す
+//         'bad'   = 罠(取った自分のジャンプが一定時間低くなる)
 //   x: 画面の左端からの位置  y: 中心の高さ。ブロックとブロックの間に置いてある。
 // 効果の長さ・強さは sim.js の ITEM にある。
-export const ITEMS = Array.from({ length: 10 }, (_, k) => ({
-  kind: k % 2 === 0 ? 'high' : 'pass',
+const ITEM_KINDS = ['high', 'slow', 'pass', 'block', 'high', 'bad', 'pass', 'slow', 'high', 'block'];
+export const ITEMS = ITEM_KINDS.map((kind, k) => ({
+  kind,
   x: [100, 260, 180, 120, 240][k % 5],
   y: 540 + 380 * k,
 }));

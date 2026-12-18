@@ -13,7 +13,7 @@
 
 import { STEP, WORLD, PARAM_DEFS, defaultValues, sanitizeValues, gameplayKey, isBattle, OPPONENTS } from './config.js';
 import { STAGE_VERSION } from './stage.js';
-import { deriveParams, createState, step, elapsedSeconds } from './sim.js';
+import { deriveParams, createState, step, elapsedSeconds, sendItem } from './sim.js';
 import { createInput } from './input.js';
 import { createRecorder, recordTap } from './recorder.js';
 import { createRenderer, BUTTONS } from './render.js';
@@ -51,6 +51,8 @@ const sfx = createWatcher();
 let values = sanitizeValues(loadJSON(KEY_PARAMS, defaultValues()));
 audio.setVolume(values.soundVolume);
 let p, state, rec, assist;
+let notice = null; // 画面に出す一言 { text, until }
+let seenItem = { me: 0, rival: 0 }; // 取ったアイテムの数(増えたら、相手に渡す・知らせる)
 let other = null; // 同時に走る相手 { kind: 'shadow' | 'rival', run }(本番だけ。なしなら null)
 // ベスト・影の保存先の目印(ゲームの結果に関係する設定 + ステージの版)
 const recordKey = () => gameplayKey(values) + ':s' + STAGE_VERSION;
@@ -73,6 +75,8 @@ function newRun() {
   if (other && other.kind === 'rival') other.run.s.taken = state.taken; // アイテムは自分と相手で共有(先に取ったほうのもの)
   rec = createRecorder(values);
   result = null;
+  notice = null;
+  seenItem = { me: 0, rival: 0 };
   input.clear();
   renderer.snapCamera(0);
 }
@@ -122,6 +126,27 @@ function onCleared() {
   };
 }
 
+// アイテムの知らせ。取った人・取ったもの → 相手に渡す(slow・block)+ 画面に一言
+const ITEM_TEXT = {
+  high:  ['高く跳べる!', '高く跳べる'],
+  pass:  ['すり抜け!', 'すり抜け'],
+  slow:  ['相手のジャンプを低くした!', 'あなたのジャンプが低くなった!'],
+  block: ['相手の頭の上にブロック!', 'あなたの頭の上にブロック!'],
+  bad:   ['罠! ジャンプが低くなる', '罠を取った(ジャンプが低くなる)'],
+};
+function relayItems() {
+  const pairs = [['me', state, other.run.s, 0], ['rival', other.run.s, state, 1]];
+  for (const [who, from, to, idx] of pairs) {
+    const ev = from.itemEvent;
+    if (!ev || ev.n === seenItem[who]) continue;
+    seenItem[who] = ev.n;
+    sendItem(ev.kind, to, p);
+    const t = ITEM_TEXT[ev.kind][idx];
+    notice = { text: who === 'me' ? t : `ライバル: ${t}`, until: performance.now() + 2200, bad: who === 'rival' && (ev.kind === 'slow' || ev.kind === 'block') };
+    if (notice.bad) audio.play({ name: 'hit' });
+  }
+}
+
 // sim を1ステップ進める
 function advance() {
   const tap = input.take();
@@ -133,6 +158,7 @@ function advance() {
   step(state, p, tap);
   if (assist) updateAssist(assist, state, p);
   if (other) (other.kind === 'shadow' ? stepShadow : stepRival)(other.run, p, state.phase === 'running'); // 相手も同じ歩調で進める
+  if (other && other.kind === 'rival') relayItems();
   for (const ev of collectEvents(sfx, state)) audio.play(ev);   // 効果音(練習と本番のみ。advance が呼ばれるのはそのときだけ)
   if (state.cleared) onCleared();
 }
@@ -211,6 +237,7 @@ function frame(now) {
     overlay: mode === 'title' ? { type: 'title', practiced, opponent: values.opponent } : mode === 'tutorial' ? { type: 'tutorial', step: tutStep } : null,
     assist: inDemo ? demo.assist : assist,
     versusHint: !inDemo && isBattle(values),
+    notice: !inDemo && notice && performance.now() < notice.until ? notice : null,
     minimap: !inDemo && mode === 'play' && values.opponent >= 1,   // 相手がいるときだけ
     other: !inDemo && other && other.run.active ? { s: other.run.s, kind: other.kind } : null,
     showZones: values.showZones === 1,

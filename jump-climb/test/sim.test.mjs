@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { STEP, WORLD, PARAM_DEFS, OPPONENTS, defaultValues, sanitizeValues, gameplayKey, DISPLAY_KEYS } from '../src/config.js';
-import { deriveParams, tiltFromDx, createState, step, runLog, elapsedSeconds, addInterference, INTERFERE, ITEM, isActive } from '../src/sim.js';
+import { deriveParams, tiltFromDx, createState, step, runLog, elapsedSeconds, addInterference, INTERFERE, ITEM, isActive, sendItem } from '../src/sim.js';
 import { OBSTACLES, buildObstacles, blockX } from '../src/stage.js';
 import { createAssist, updateAssist, ASSIST, MSG_LAND } from '../src/assist.js';
 import { createDemo, demoStep, TUTORIAL } from '../src/demo.js';
@@ -819,4 +819,28 @@ console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);
   const s = mk(); s.effects.pass = 100000;
   assert.equal(tapOf(s).x, s.x, 'すり抜け中は真上');
   console.log('OK  ライバル: すり抜け中はブロックをよけない');
+}
+
+// 35. アイテム(相手に効くもの): slow=相手のジャンプが低くなる / block=相手の頭の上にブロック / bad=取った自分が低くなる
+{
+  const p = deriveParams({ ...values, useObstacles: 1 });
+  assert.deepEqual([...new Set(p.items.map((i) => i.kind))].sort(), ['bad', 'block', 'high', 'pass', 'slow']);
+  const a = createState(), b = createState();
+  sendItem('slow', b, p);
+  assert.ok(isActive(b, 'low'));
+  b.phase = 'running'; b.startStep = 0;
+  step(b, p, { x: b.x, y: 400 });
+  assert.ok(Math.abs(b.vy - p.v0 * ITEM.lowBoost) < p.g * STEP * 2, '初速が下がる');
+  sendItem('block', a, p);
+  assert.equal(a.extras.length, 1);
+  sendItem('high', a, p); sendItem('bad', a, p);              // 自分に効くものは、相手に渡しても何も起きない
+  assert.equal(a.extras.length, 1);
+  assert.ok(!isActive(a, 'low'));
+  const i = p.items.findIndex((it) => it.kind === 'bad');
+  const c = createState(); c.phase = 'running'; c.startStep = 0; c.falling = true; c.onGround = false;
+  c.x = p.items[i].x; c.y = p.items[i].y - 6; c.vy = -10;
+  step(c, p, null);
+  assert.ok(isActive(c, 'low'), '罠は取った本人が低くなる');
+  assert.equal(c.itemEvent.kind, 'bad');
+  console.log('OK  アイテム: 遅(相手が低く)・妨(相手にブロック)・罠(自分が低く)');
 }

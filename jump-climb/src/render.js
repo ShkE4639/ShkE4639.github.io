@@ -168,7 +168,11 @@ export function createRenderer(canvas) {
   const ITEM_STYLE = {
     high: { label: '高', color: '#ffd54a', name: '高く跳べる' },
     pass: { label: '抜', color: '#7fe3ff', name: 'すり抜け' },
+    slow: { label: '遅', color: '#c58cff', name: '相手のジャンプを低くする' },
+    block: { label: '妨', color: '#ff7ab8', name: '相手の頭上にブロック' },
+    bad: { label: '罠', color: '#9aa0b0', name: '罠(自分が低くなる)' },
   };
+  const EFFECT_NAME = { high: '高く跳べる', pass: 'すり抜け', low: 'ジャンプが低い' };
   function drawItems(p, taken) {
     const t = performance.now() / 1000;
     p.items.forEach((it, i) => {
@@ -245,10 +249,15 @@ export function createRenderer(canvas) {
   }
 
   // アイテムの効果中の見た目(自分も相手も同じ): 高く跳べる=黄色い枠 / すり抜け=半透明
-  function drawEffectLook(s, x, y, alpha) {
-    if (isActive(s, 'pass')) {
+  function drawEffectLook(s, x, y, alpha, dimPass = true) {
+    if (dimPass && isActive(s, 'pass')) {
       ctx.fillStyle = 'rgba(11,15,30,0.45)';
       ctx.fillRect(x - SIZE / 2, y - SIZE, SIZE, SIZE);
+    }
+    if (isActive(s, 'low')) {                      // ジャンプが低い: 赤い点線の枠
+      ctx.strokeStyle = '#ff6a6a'; ctx.lineWidth = 3; ctx.setLineDash([5, 4]);
+      ctx.strokeRect(x - SIZE / 2 - 3, y - SIZE - 3, SIZE + 6, SIZE + 6);
+      ctx.setLineDash([]);
     }
     if (isActive(s, 'high')) {
       ctx.strokeStyle = '#ffd54a'; ctx.lineWidth = 3; ctx.globalAlpha = alpha;
@@ -314,10 +323,7 @@ export function createRenderer(canvas) {
     if (isActive(state, 'pass')) ctx.globalAlpha = 0.55;     // すり抜け中は半透明
     ctx.fillRect(px - SIZE / 2, sy(py) - SIZE, SIZE, SIZE);
     ctx.globalAlpha = 1;
-    if (isActive(state, 'high')) {                           // 高く跳べる中は、足元に黄色い輪
-      ctx.strokeStyle = '#ffd54a'; ctx.lineWidth = 3;
-      ctx.strokeRect(px - SIZE / 2 - 3, sy(py) - SIZE - 3, SIZE + 6, SIZE + 6);
-    }
+    drawEffectLook(state, px, sy(py), 1, false);                  // 高く跳べる=黄色い枠 / ジャンプが低い=赤い点線の枠
 
     // 有効時間を絞っているとき: 残り時間のゲージ
     if (Number.isFinite(p.windowSteps) && state.falling) {
@@ -516,10 +522,10 @@ export function createRenderer(canvas) {
       text(`直前: ${tiltLabel(state.lastTilt)}`, 10, 110, 13, '#cfe8ff');
     }
     let ey = 142;                                     // 効果中のアイテム(残り秒数)
-    for (const kind of ['high', 'pass']) {
+    for (const kind of ['high', 'pass', 'low']) {
       if (!isActive(state, kind)) continue;
       const left = (state.effects[kind] - state.step) * STEP;
-      text(`${ITEM_STYLE[kind].name} ${left.toFixed(1)}秒`, 10, ey, 14, ITEM_STYLE[kind].color, 'left', true);
+      text(`${EFFECT_NAME[kind]} ${left.toFixed(1)}秒`, 10, ey, 14, kind === 'low' ? '#ff9a9a' : ITEM_STYLE[kind].color, 'left', true);
       ey += 18;
     }
     if (other) {                                     // 相手との高さの差(+ならリード)
@@ -560,7 +566,7 @@ export function createRenderer(canvas) {
     if (versusHint) {                                // バトルだけ、障害物の説明
       text('赤いブロック: 上昇中だけ当たる(落下中は通り抜け)', W / 2, y + 116, 12, '#ff9fb2', 'center');
       text('橙のブロック: 左右に動く(上に乗れる)', W / 2, y + 134, 12, '#ffcf8a', 'center');
-      text('丸いアイテムを取ると、しばらく効果が出る(高=高く跳べる / 抜=すり抜け)', W / 2, y + 152, 12, '#ffd54a', 'center');
+      text('丸いアイテム: 高=高く跳ぶ 抜=すり抜け 遅=相手を低く 妨=相手に妨害 罠=自分が低く', W / 2, y + 152, 12, '#ffd54a', 'center');
     }
   }
 
@@ -646,7 +652,7 @@ export function createRenderer(canvas) {
   }
 
   // 1フレーム描く。alpha = 「次のステップまでどれだけ進んだか」(0〜1)で、動きを滑らかにする。
-  function draw({ state, p, alpha, frameDt, result, showZones, showMarkers, showWind, overlay = null, assist = null, other = null, versusHint = false, minimap = false }) {
+  function draw({ state, p, alpha, frameDt, result, showZones, showMarkers, showWind, overlay = null, assist = null, other = null, versusHint = false, minimap = false, notice = null }) {
     const py = state.prevY + (state.y - state.prevY) * alpha;
     const px = state.prevX + (state.x - state.prevX) * alpha;
     camY += (py - camY) * (1 - Math.exp(-frameDt * 12)); // カメラはなめらかに追従
@@ -673,6 +679,7 @@ export function createRenderer(canvas) {
     }
     drawHud(state, p, other);
     if (minimap) drawMinimap(state, p, other, py);
+    if (notice) text(notice.text, W / 2, H - 22, 16, notice.bad ? '#ff9a9a' : '#ffd54a', 'center', true);
     if (state.phase === 'ready') drawReady(state, versusHint);
     if (result) drawResult(result);
   }
