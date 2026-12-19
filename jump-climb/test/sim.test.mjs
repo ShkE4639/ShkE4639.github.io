@@ -649,12 +649,12 @@ const values = { ...defaultValues(), useObstacles: 0 };
   console.log('OK  動くブロック: 周期・範囲・頭ぶつけのみ');
 }
 
-// 29. 妨害ブロック: 予告のあいだは当たらず、出てから消えるまで当たる。同じ入力なら同じ結果
+// 29. 妨害ブロック: 出た瞬間から消えるまで当たる。同じ入力なら同じ結果
 {
   const p = deriveParams({ ...values, useObstacles: 0 });
   const lineY = WORLD.height * WORLD.playerScreenYRatio;
   const jump = { x: 180, y: lineY + 60 };
-  // (1) ブロックが出てすぐ(予告中)に跳ぶ → 頭の高さを予告中に通り抜けるので、ぶつからない
+  // (1) ブロックが出てすぐに跳んでも、頭をぶつける(予告はなく、出た瞬間から当たる)
   const early = createState();
   addInterference(early, p);
   assert.equal(early.interfered, 1);
@@ -664,7 +664,7 @@ const values = { ...defaultValues(), useObstacles: 0 };
   assert.ok(e.x >= p.lineL && e.x + e.w <= p.lineR, '境界線の内側');
   step(early, p, jump);
   for (let i = 0; i < 200; i++) step(early, p, null);
-  assert.equal(early.bumps, 0, '予告のあいだに通り抜ければ、ぶつからない');
+  assert.equal(early.bumps, 1, '出てすぐ跳んでも、頭をぶつける');
   // (2) 出てから(予告が終わってから)跳ぶ → 頭をぶつける
   const late = createState();
   addInterference(late, p);
@@ -685,7 +685,7 @@ const values = { ...defaultValues(), useObstacles: 0 };
   const run = () => { const s = createState(); for (let i = 0; i < 300; i++) { if (i === 10) addInterference(s, p); step(s, p, i === 50 ? jump : null); } return s; };
   const a = run(); const b = run();
   assert.equal(a.y, b.y); assert.equal(a.bumps, b.bumps); assert.equal(a.interfered, b.interfered);
-  console.log('OK  妨害ブロック: 予告中は通り抜け・出たあとは頭ぶつけ・消える・決定的');
+  console.log('OK  妨害ブロック: 出た瞬間から頭ぶつけ・消える・決定的');
 }
 
 // 30. ライバルは、動くブロックのあるステージでも、妨害を受け続けても、ゴールできる。妨害は、満タンのあとに1回だけ出す
@@ -746,7 +746,7 @@ console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);
 
 // 32. アイテム: 取ると効果が出て、時間で切れる。高く跳べる=初速アップ、すり抜け=ブロックに当たらない。取ったものは消える。決定的
 {
-  const p = deriveParams({ ...values, useObstacles: 1 });
+  const p = deriveParams({ ...values, useObstacles: 1, itemSeed: 2 });
   assert.ok(p.items.length >= 2 && p.items.some((i) => i.kind === 'high') && p.items.some((i) => i.kind === 'pass'));
   assert.equal(deriveParams({ ...values, useObstacles: 0 }).items.length, 0, 'タイムアタックにはアイテムなし');
   const place = (kind) => {
@@ -786,7 +786,7 @@ console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);
 
 // 33. アイテム: 効果中は次のアイテムを取れない(通り抜けて、アイテムも残る)。相手と取られた印を共有すると、先に取ったほうのものになる
 {
-  const p = deriveParams({ ...values, useObstacles: 1 });
+  const p = deriveParams({ ...values, useObstacles: 1, itemSeed: 2 });
   const at = (s, it) => { s.x = it.x; s.y = it.y - 16 + 10; s.vy = -10; s.falling = true; s.onGround = false; };
   const s = createState(); s.phase = 'running'; s.startStep = 0;
   at(s, p.items[0]); step(s, p, null);
@@ -810,7 +810,7 @@ console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);
 
 // 34. ライバルは、すり抜け中はブロックをよけずに真上へ跳ぶ
 {
-  const p = deriveParams({ ...values, useObstacles: 1 });
+  const p = deriveParams({ ...values, useObstacles: 1, itemSeed: 2 });
   const fx = p.obstacles.find((o) => o.kind === 'fixed');
   const mk = () => { const s = createState(); s.phase = 'running'; s.startStep = 0; s.onGround = true; s.x = fx.x + fx.w / 2; s.y = fx.y - 80; return s; };
   const tapOf = (s) => { const b = createBot(3, 1); b.wait = 99; let t = null; for (let i = 0; i < 5 && !t; i++) t = botTap(b, s, p); return t; };
@@ -823,7 +823,7 @@ console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);
 
 // 35. アイテム(相手に効くもの): slow=相手のジャンプが低くなる / block=相手の頭の上にブロック / bad=取った自分が低くなる
 {
-  const p = deriveParams({ ...values, useObstacles: 1 });
+  const p = deriveParams({ ...values, useObstacles: 1, itemSeed: 2 });
   assert.deepEqual([...new Set(p.items.map((i) => i.kind))].sort(), ['bad', 'block', 'high', 'pass', 'slow']);
   const a = createState(), b = createState();
   sendItem('slow', b, p);
@@ -843,4 +843,47 @@ console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);
   assert.ok(isActive(c, 'low'), '罠は取った本人が低くなる');
   assert.equal(c.itemEvent.kind, 'bad');
   console.log('OK  アイテム: 遅(相手が低く)・妨(相手にブロック)・罠(自分が低く)');
+}
+
+// 36. 妨害ブロックは、出た直後に跳んでも通り抜けない(頭をぶつける)
+{
+  const p = deriveParams({ ...values, useObstacles: 0 });
+  for (const wait of [0, 1, 3, 10, 20]) {
+    const s = createState(); s.phase = 'running'; s.startStep = 0;
+    addInterference(s, p);
+    for (let i = 0; i < wait; i++) step(s, p, null);
+    const e = s.extras[0];
+    let maxHead = 0;
+    step(s, p, { x: s.x, y: 400 });
+    for (let i = 0; i < 80; i++) { step(s, p, null); maxHead = Math.max(maxHead, s.y + WORLD.playerSize); }
+    assert.ok(maxHead <= e.y + 1e-6, `待ち${wait}: ブロックの下で止まる`);
+    assert.ok(s.bumps >= 1);
+  }
+  console.log('OK  妨害ブロック: 出た直後に跳んでも通り抜けない');
+}
+
+// 37. アイテムの配置: seed が同じなら同じ・違えば変わる。ブロックと重ならず、壁の内側。全種類が出る
+{
+  const mk = (seed) => deriveParams({ ...values, useObstacles: 1, itemSeed: seed });
+  const sig = (p) => JSON.stringify(p.items);
+  assert.equal(sig(mk(5)), sig(mk(5)), '同じseedは同じ配置');
+  assert.notEqual(sig(mk(5)), sig(mk(6)), '違うseedは違う配置');
+  const kinds = new Set();
+  for (let seed = 1; seed <= 60; seed++) {
+    const p = mk(seed);
+    assert.ok(p.items.length >= 6, 'アイテムが十分ある');
+    let prev = null;
+    for (const it of p.items) {
+      kinds.add(it.kind);
+      assert.ok(it.x >= p.lineL && it.x <= p.lineR, '境界線の内側');
+      assert.ok(it.y < p.stageHeight, 'ゴールより下');
+      assert.ok(it.kind !== prev, '同じ種類が続かない');
+      prev = it.kind;
+      for (const o of p.obstacles) assert.ok(it.y < o.y - 10 || it.y > o.y + o.h + 10, 'ブロックの高さと重ならない');
+    }
+    for (let i = 1; i < p.items.length; i++) assert.ok(p.items[i].y - p.items[i - 1].y >= 290, '間隔が近すぎない');
+  }
+  assert.equal(kinds.size, 5, '5種類すべて出る');
+  assert.equal(deriveParams({ ...values, useObstacles: 0, itemSeed: 5 }).items.length, 0);
+  console.log('OK  アイテム配置: seedで決まる・ブロックと重ならない・全種類・間隔');
 }

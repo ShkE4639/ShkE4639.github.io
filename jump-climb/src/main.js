@@ -67,6 +67,7 @@ function newRun() {
   p = deriveParams({
     ...values,
     useObstacles: mode === 'play' && isBattle(values) ? 1 : 0,
+    itemSeed: (Date.now() * 2654435761) >>> 0,                      // アイテムの配置(走るたびに変わる)
     stageHeight: practice ? Math.min(values.stageHeight, PRACTICE_HEIGHT) : values.stageHeight,
   });
   assist = practice ? createAssist({ ring: true, land: true, wall: true }) : null; // 補助表示は練習だけ

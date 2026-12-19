@@ -1,3 +1,4 @@
+import { makeRng } from './rng.js';
 // stage.js — ステージの内容(障害物の配置)。ここの数字を直すだけで、ステージを変えられる。
 //
 // 障害物(ブロック)の書き方:
@@ -44,20 +45,53 @@ export const OBSTACLES = [
   { kind: 'move', y: 3680, w: 90, h: 24, period: 270, phase: 0 },
 ];
 
-// アイテム(バトルだけ)。キャラが重なると取れて、決まった時間だけ効果が自動で出る。
+// アイテム(バトルだけ)。キャラが重なると取れて、決まった時間だけ効果が出る。
 //   kind: 'high'  = 高く跳べる(自分。ジャンプの初速が上がる)
 //         'pass'  = 障害物をすり抜ける(自分)
 //         'slow'  = 相手を遅くする(取ると、相手のジャンプが一定時間低くなる)
 //         'block' = 相手の頭の上にブロックを出す
 //         'bad'   = 罠(取った自分のジャンプが一定時間低くなる)
-//   x: 画面の左端からの位置  y: 中心の高さ。ブロックとブロックの間に置いてある。
 // 効果の長さ・強さは sim.js の ITEM にある。
-const ITEM_KINDS = ['high', 'slow', 'pass', 'block', 'high', 'bad', 'pass', 'slow', 'high', 'block'];
-export const ITEMS = ITEM_KINDS.map((kind, k) => ({
-  kind,
-  x: [100, 260, 180, 120, 240][k % 5],
-  y: 540 + 380 * k,
-}));
+// 置き場所は、走るたびにランダム(seed から作る。同じ seed なら同じ配置。自分とライバルは同じ配置を使う)。
+export const ITEM_RULES = {
+  firstY: 480,                 // 最初のアイテムの高さの目安
+  gapMin: 300, gapMax: 460,    // アイテム同士の高さの間隔(px)
+  edge: 36,                    // 壁・境界線からの余白(px)
+  blockMargin: 28,             // ブロックからの余白(px。めり込み・重なりを避ける)
+  // 出やすさ(重み)。大きいほど出やすい
+  weights: { high: 3, pass: 2, slow: 2, block: 2, bad: 1.5 },
+};
+
+export function buildItems(seed, stageHeight, obstacles, lineL, lineR) {
+  const R = ITEM_RULES;
+  const rnd = makeRng(seed);
+  const kinds = Object.keys(R.weights);
+  const total = kinds.reduce((t, k) => t + R.weights[k], 0);
+  const pickKind = (not) => {
+    for (;;) {
+      let v = rnd() * total;
+      for (const k of kinds) { v -= R.weights[k]; if (v < 0) { if (k !== not) return k; break; } }
+    }
+  };
+  const items = [];
+  let y = R.firstY + rnd() * 60;
+  let last = null;
+  while (y < stageHeight - 120) {
+    // ブロックにかぶる高さは、ブロックの上か下へずらす
+    for (let guard = 0; guard < 4; guard++) {
+      const o = obstacles.find((b) => y > b.y - R.blockMargin && y < b.y + b.h + R.blockMargin);
+      if (!o) break;
+      y = o.y + o.h + R.blockMargin + 1;
+    }
+    const x = lineL + R.edge + rnd() * (lineR - lineL - R.edge * 2);
+    // 固定ブロックの横の長さにかぶる位置なら、高さをブロックの外へ(上の処理で高さは外れているので、念のため x だけ確認)
+    const kind = pickKind(last);
+    items.push({ kind, x, y });
+    last = kind;
+    y += R.gapMin + rnd() * (R.gapMax - R.gapMin);
+  }
+  return items;
+}
 
 // ステージの版。ブロックの配置や動きを変えたら 1 つ上げる(古いベストタイム・影の記録と混ざらないようにするため)。
 export const STAGE_VERSION = 3;

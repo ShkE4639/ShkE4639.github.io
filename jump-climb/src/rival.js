@@ -18,6 +18,7 @@
 import { WORLD, STEP } from './config.js';
 import { createState, step, isActive } from './sim.js';
 import { blockX } from './stage.js';
+import { makeRng } from './rng.js';
 
 export const LEVELS = [
   { name: '弱い',   reaction: 11, spread: 5, miss: 0.12, missExtra: 6,  startDelay: 40, groundWait: 14, margin: 18, blunder: 0.15, patience: 3 },
@@ -25,17 +26,6 @@ export const LEVELS = [
   { name: 'やや強い', reaction: 5, spread: 3, miss: 0.03, missExtra: 5, startDelay: 20, groundWait: 6, margin: 6, blunder: 0.02, patience: 6 },
   { name: '強い',   reaction: 3,  spread: 2, miss: 0.01, missExtra: 4,  startDelay: 15, groundWait: 4,  margin: 4,  blunder: 0, patience: 6 },
 ];
-
-// 小さな乱数(mulberry32)。seed が同じなら、同じ並びが出る。
-function makeRng(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6D2B79F5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 export function createBot(levelIndex, seed) {
   const lv = LEVELS[Math.max(0, Math.min(LEVELS.length - 1, levelIndex))];

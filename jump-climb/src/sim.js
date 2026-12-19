@@ -10,7 +10,7 @@
 //       描画側で上下を反転する。画面の横幅=世界の横幅なので、タップの x がそのまま使える。
 
 import { STEP, WORLD } from './config.js';
-import { buildObstacles, blockX, ITEMS } from './stage.js';
+import { buildObstacles, blockX, buildItems } from './stage.js';
 
 const EPS = 1e-9;
 
@@ -22,6 +22,9 @@ export function deriveParams(values) {
   const T = values.apexTime;
   const g = (2 * H) / (T * T);
   const half = WORLD.playerSize / 2;
+  const obstacles = values.useObstacles === 1
+    ? buildObstacles(values.wallInset, WORLD.width - values.wallInset).filter((o) => o.y < values.stageHeight)
+    : [];
   return {
     g,
     gFall: g * values.fallGravityMult,
@@ -42,10 +45,10 @@ export function deriveParams(values) {
     onlyBelow: values.onlyBelowTap === 1,
     tapLineY: WORLD.height * WORLD.playerScreenYRatio,
     // 障害物(ステージの高さより上にあるものは使わない)
-    items: values.useObstacles === 1 ? ITEMS.filter((it) => it.y < values.stageHeight) : [],
-    obstacles: values.useObstacles === 1
-      ? buildObstacles(values.wallInset, WORLD.width - values.wallInset).filter((o) => o.y < values.stageHeight)
-      : [],
+    obstacles,
+    items: values.useObstacles === 1
+      ? buildItems(values.itemSeed ?? 1, values.stageHeight, obstacles, values.wallInset, WORLD.width - values.wallInset)
+      : [],      // アイテムの配置は itemSeed で決まる(main.js が走るたびに新しい値を渡す)
     xMin: values.wallInset + half,                 // キャラの端が境界線に触れる位置
     xMax: WORLD.width - values.wallInset - half,
   };
@@ -238,9 +241,10 @@ function collideObstacles(s, p) {
   }
 }
 
-// 妨害: 相手(s)の頭の上にブロックを出す。まず予告(warnSteps のあいだは当たらない)、そのあと lifeSteps だけ当たる。
+// 妨害: 相手(s)の頭の上にブロックを出す。出た瞬間から lifeSteps のあいだ当たる。
 // ブロックは、相手のすぐ上(頭から gap px 上)に、相手を中心に出る。上昇中にぶつかるので、横へよけると通れる。
-export const INTERFERE = { w: 120, h: 24, gap: 70, warnSteps: 30, lifeSteps: 180 };
+// warnSteps=0: 出た瞬間から当たる(予告のあいだに跳ぶと、ブロックを通り抜けてしまうため、予告はなし。画面の一言と音で知らせる)
+export const INTERFERE = { w: 120, h: 24, gap: 70, warnSteps: 0, lifeSteps: 180 };
 
 export function addInterference(s, p) {
   const w = INTERFERE.w;

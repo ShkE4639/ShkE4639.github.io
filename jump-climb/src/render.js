@@ -197,17 +197,7 @@ export function createRenderer(canvas) {
       const top = sy(e.y + e.h);
       const bottom = sy(e.y);
       if (bottom < -20 || top > H + 20) continue;
-      if (step < e.solidAt) {                              // 予告
-        const k = 0.35 + 0.35 * Math.sin(performance.now() / 70);
-        ctx.fillStyle = (incoming ? 'rgba(255,140,203,' : 'rgba(142,228,255,') + k * 0.5 + ')';
-        ctx.fillRect(e.x, top, e.w, bottom - top);
-        ctx.strokeStyle = light;
-        ctx.lineWidth = 2;
-        ctx.setLineDash([5, 4]);
-        ctx.strokeRect(e.x + 1, top + 1, e.w - 2, bottom - top - 2);
-        ctx.setLineDash([]);
-        text('!', e.x + e.w / 2, bottom - 5, 16, light, 'center', true);
-      } else {                                             // 出たあと(当たる)
+      {
         ctx.fillStyle = main;
         ctx.fillRect(e.x, top, e.w, bottom - top);
         ctx.fillStyle = light;
