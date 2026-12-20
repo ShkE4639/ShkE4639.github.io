@@ -747,6 +747,7 @@ console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);
 // 32. アイテム: 取ると効果が出て、時間で切れる。高く跳べる=初速アップ、すり抜け=ブロックに当たらない。取ったものは消える。決定的
 {
   const p = deriveParams({ ...values, useObstacles: 1, itemSeed: 2 });
+  p.items.push({ kind: 'pass', x: 200, y: 300 });   // すり抜けは通常は出ない(重み0)ので、テスト用に足す
   assert.ok(p.items.length >= 2 && p.items.some((i) => i.kind === 'high') && p.items.some((i) => i.kind === 'pass'));
   assert.equal(deriveParams({ ...values, useObstacles: 0 }).items.length, 0, 'タイムアタックにはアイテムなし');
   const place = (kind) => {
@@ -824,7 +825,7 @@ console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);
 // 35. アイテム(相手に効くもの): slow=相手のジャンプが低くなる / block=相手の頭の上にブロック / bad=取った自分が低くなる
 {
   const p = deriveParams({ ...values, useObstacles: 1, itemSeed: 2 });
-  assert.deepEqual([...new Set(p.items.map((i) => i.kind))].sort(), ['bad', 'block', 'high', 'pass', 'slow']);
+  assert.deepEqual([...new Set(p.items.map((i) => i.kind))].sort(), ['bad', 'block', 'high', 'slow']);   // pass(すり抜け)は、いまは出ない
   const a = createState(), b = createState();
   sendItem('slow', b, p);
   assert.ok(isActive(b, 'low'));
@@ -883,7 +884,8 @@ console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);
     }
     for (let i = 1; i < p.items.length; i++) assert.ok(p.items[i].y - p.items[i - 1].y >= 290, '間隔が近すぎない');
   }
-  assert.equal(kinds.size, 5, '5種類すべて出る');
+  assert.equal(kinds.size, 4, '重みが0でない4種類が出る(すり抜けは出ない)');
+  assert.ok(!kinds.has('pass'));
   assert.equal(deriveParams({ ...values, useObstacles: 0, itemSeed: 5 }).items.length, 0);
-  console.log('OK  アイテム配置: seedで決まる・ブロックと重ならない・全種類・間隔');
+  console.log('OK  アイテム配置: seedで決まる・ブロックと重ならない・出る種類・間隔');
 }

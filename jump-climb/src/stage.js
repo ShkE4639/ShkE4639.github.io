@@ -58,8 +58,8 @@ export const ITEM_RULES = {
   gapMin: 300, gapMax: 460,    // アイテム同士の高さの間隔(px)
   edge: 36,                    // 壁・境界線からの余白(px)
   blockMargin: 28,             // ブロックからの余白(px。めり込み・重なりを避ける)
-  // 出やすさ(重み)。大きいほど出やすい
-  weights: { high: 3, pass: 2, slow: 2, block: 2, bad: 1.5 },
+  // 出やすさ(重み)。大きいほど出やすい。0 だと出ない(pass=すり抜けは、取ったもの勝ちになりやすいので、いったん 0)
+  weights: { high: 3, pass: 0, slow: 2, block: 2, bad: 1.5 },
 };
 
 export function buildItems(seed, stageHeight, obstacles, lineL, lineR) {
