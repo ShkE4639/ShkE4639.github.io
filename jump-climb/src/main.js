@@ -13,7 +13,7 @@
 
 import { STEP, WORLD, PARAM_DEFS, defaultValues, sanitizeValues, gameplayKey, isBattle, OPPONENTS } from './config.js';
 import { STAGE_VERSION } from './stage.js';
-import { deriveParams, createState, step, elapsedSeconds, sendItem } from './sim.js';
+import { deriveParams, createState, step, elapsedSeconds, sendItem, clashing, knock, CLASH } from './sim.js';
 import { createInput } from './input.js';
 import { createRecorder, recordTap } from './recorder.js';
 import { createRenderer, BUTTONS } from './render.js';
@@ -51,6 +51,8 @@ const sfx = createWatcher();
 let values = sanitizeValues(loadJSON(KEY_PARAMS, defaultValues()));
 audio.setVolume(values.soundVolume);
 let p, state, rec, assist;
+let clash = null;      // ぶつかった演出 { x, y, t0 }
+let lastClash = -999;  // 最後にぶつかったステップ
 let notice = null; // 画面に出す一言 { text, until }
 let seenItem = { me: 0, rival: 0 }; // 取ったアイテムの数(増えたら、相手に渡す・知らせる)
 let other = null; // 同時に走る相手 { kind: 'shadow' | 'rival', run }(本番だけ。なしなら null)
@@ -77,6 +79,8 @@ function newRun() {
   rec = createRecorder(values);
   result = null;
   notice = null;
+  clash = null;
+  lastClash = -999;
   seenItem = { me: 0, rival: 0 };
   input.clear();
   renderer.snapCamera(0);
@@ -127,6 +131,21 @@ function onCleared() {
   };
 }
 
+// 自分とライバルがぶつかったら、お互いをはじく
+function clashCheck() {
+  const r = other.run.s;
+  if (state.phase !== 'running' || r.cleared || state.cleared) return;
+  if (state.onGround || r.onGround) return;            // 地面・ブロックの上にいるときは当たらない(スタート時は重なっているため)
+  if (state.step - lastClash < CLASH.cooldown || !clashing(state, r)) return;
+  lastClash = state.step;
+  const dir = state.x >= r.x ? 1 : -1;               // 自分が右なら自分は右へ・相手は左へ
+  const meUpper = state.y >= r.y;
+  knock(state, p, dir, meUpper && Math.abs(state.y - r.y) > 4);
+  knock(r, p, -dir, !meUpper && Math.abs(state.y - r.y) > 4);
+  clash = { x: (state.x + r.x) / 2, y: (state.y + r.y) / 2 + WORLD.playerSize / 2, t0: performance.now() };
+  audio.play({ name: 'bump' });
+}
+
 // アイテムの知らせ。取った人・取ったもの → 相手に渡す(slow・block)+ 画面に一言
 const ITEM_TEXT = {
   high:  ['高く跳べる!', '高く跳べる'],
@@ -159,7 +178,7 @@ function advance() {
   step(state, p, tap);
   if (assist) updateAssist(assist, state, p);
   if (other) (other.kind === 'shadow' ? stepShadow : stepRival)(other.run, p, state.phase === 'running'); // 相手も同じ歩調で進める
-  if (other && other.kind === 'rival') relayItems();
+  if (other && other.kind === 'rival') { clashCheck(); relayItems(); }
   for (const ev of collectEvents(sfx, state)) audio.play(ev);   // 効果音(練習と本番のみ。advance が呼ばれるのはそのときだけ)
   if (state.cleared) onCleared();
 }
@@ -238,6 +257,7 @@ function frame(now) {
     overlay: mode === 'title' ? { type: 'title', practiced, opponent: values.opponent } : mode === 'tutorial' ? { type: 'tutorial', step: tutStep } : null,
     assist: inDemo ? demo.assist : assist,
     versusHint: !inDemo && isBattle(values),
+    clash: clash && performance.now() - clash.t0 < 450 ? clash : null,
     notice: !inDemo && notice && performance.now() < notice.until ? notice : null,
     minimap: !inDemo && mode === 'play' && values.opponent >= 1,   // 相手がいるときだけ
     other: !inDemo && other && other.run.active ? { s: other.run.s, kind: other.kind } : null,

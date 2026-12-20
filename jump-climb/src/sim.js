@@ -112,6 +112,23 @@ export function createState() {
   };
 }
 
+// 自分と相手がぶつかったときのはじき(バトル)。重なったら、お互いを横へはじく。上にいるほうは軽く跳ねる。
+//   vx=はじかれる横の速さ(px/秒。空中ならその跳びの間ずっと続く) slide=地面にいるときにすぐ動く距離(px) hop=上にいるほうの跳ねる速さ(px/秒) cooldown=続けて当たらない間隔(ステップ)
+export const CLASH = { vx: 190, slide: 14, hop: 260, cooldown: 24 };
+export function clashing(a, b) {
+  const size = WORLD.playerSize;
+  return Math.abs(a.x - b.x) < size && Math.abs(a.y - b.y) < size;
+}
+// s を、向き dir(+1=右 / -1=左)へはじく。upper=true なら上へも跳ねる。
+export function knock(s, p, dir, upper) {
+  s.vx = dir * CLASH.vx;
+  if (s.onGround) {
+    s.x = Math.min(p.xMax, Math.max(p.xMin, s.x + dir * CLASH.slide));
+    if (s.ride) s.ride = null;                // 動くブロックの上でも、はじかれたら離れる
+  }
+  if (upper && !s.onGround && s.vy < CLASH.hop) s.vy = CLASH.hop;
+}
+
 // アイテム。durationSteps=効果の長さ(ステップ。60=1秒) highBoost/lowBoost=ジャンプの初速の倍率(高さは約その2乗) radius=取れる範囲(px)
 export const ITEM = { durationSteps: 480, highBoost: 1.25, lowBoost: 0.8, radius: 18 };
 export const isActive = (s, kind) => s.effects[kind] > s.step;

@@ -256,7 +256,7 @@ export function createRenderer(canvas) {
     }
   }
 
-  function drawWorld(state, p, py, px, showZones, other, alpha) {
+  function drawWorld(state, p, py, px, showZones, other, alpha, clash = null) {
     ctx.fillStyle = '#1b2236';
     ctx.fillRect(0, 0, W, H);
 
@@ -306,6 +306,19 @@ export function createRenderer(canvas) {
 
     // 相手(本物のキャラより後ろ)
     if (other) drawOther(other, alpha);
+
+    // ぶつかった演出(白い輪が広がり、火花が飛ぶ)
+    if (clash) {
+      const k = (performance.now() - clash.t0) / 450;
+      const cx = clash.x, cy = sy(clash.y);
+      ctx.strokeStyle = `rgba(255,255,255,${1 - k})`; ctx.lineWidth = 4 * (1 - k) + 1;
+      ctx.beginPath(); ctx.arc(cx, cy, 14 + k * 46, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = `rgba(255,224,120,${1 - k})`;
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + 0.4, d = 10 + k * 40;
+        ctx.fillRect(cx + Math.cos(a) * d - 2, cy + Math.sin(a) * d - 2, 4, 4);
+      }
+    }
 
     // キャラ(緑=タップ有効 / 橙=無効)
     const valid = state.onGround || (state.falling && state.fallSteps <= p.windowSteps);
@@ -642,7 +655,7 @@ export function createRenderer(canvas) {
   }
 
   // 1フレーム描く。alpha = 「次のステップまでどれだけ進んだか」(0〜1)で、動きを滑らかにする。
-  function draw({ state, p, alpha, frameDt, result, showZones, showMarkers, showWind, overlay = null, assist = null, other = null, versusHint = false, minimap = false, notice = null }) {
+  function draw({ state, p, alpha, frameDt, result, showZones, showMarkers, showWind, overlay = null, assist = null, other = null, versusHint = false, minimap = false, notice = null, clash = null }) {
     const py = state.prevY + (state.y - state.prevY) * alpha;
     const px = state.prevX + (state.x - state.prevX) * alpha;
     camY += (py - camY) * (1 - Math.exp(-frameDt * 12)); // カメラはなめらかに追従
@@ -657,7 +670,7 @@ export function createRenderer(canvas) {
     if (!showWind) winds.length = 0;
     const rj = state.rejectEvent;
     if (rj && rj.n !== lastRejectN) { lastRejectN = rj.n; rejects.push({ t0: performance.now(), x: rj.x, y: rj.y }); }
-    drawWorld(state, p, py, px, showZones, other, alpha);
+    drawWorld(state, p, py, px, showZones, other, alpha, clash);
     drawMarkers(showMarkers || overlay !== null); // タイトル・説明のデモでは、タップの衝撃を必ず見せる
     drawWind();
     drawRejects();

@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { STEP, WORLD, PARAM_DEFS, OPPONENTS, defaultValues, sanitizeValues, gameplayKey, DISPLAY_KEYS } from '../src/config.js';
-import { deriveParams, tiltFromDx, createState, step, runLog, elapsedSeconds, addInterference, INTERFERE, ITEM, isActive, sendItem } from '../src/sim.js';
+import { deriveParams, tiltFromDx, createState, step, runLog, elapsedSeconds, addInterference, INTERFERE, ITEM, isActive, sendItem, clashing, knock, CLASH } from '../src/sim.js';
 import { OBSTACLES, buildObstacles, blockX } from '../src/stage.js';
 import { createAssist, updateAssist, ASSIST, MSG_LAND } from '../src/assist.js';
 import { createDemo, demoStep, TUTORIAL } from '../src/demo.js';
@@ -888,4 +888,32 @@ console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);
   assert.ok(!kinds.has('pass'));
   assert.equal(deriveParams({ ...values, useObstacles: 0, itemSeed: 5 }).items.length, 0);
   console.log('OK  アイテム配置: seedで決まる・ブロックと重ならない・出る種類・間隔');
+}
+
+// 38. ぶつかり: 重なったら判定される。はじくと、横の速さが反対向きになる。上にいるほうは跳ねる。壁の外には出ない
+{
+  const p = deriveParams({ ...values, useObstacles: 0 });
+  const mk = (x, y, air) => { const s = createState(); s.x = x; s.y = y; s.onGround = !air; s.falling = air; s.vy = air ? -50 : 0; return s; };
+  assert.ok(clashing(mk(180, 100, true), mk(190, 110, true)));
+  assert.ok(!clashing(mk(180, 100, true), mk(240, 100, true)), '離れていれば当たらない');
+  assert.ok(!clashing(mk(180, 100, true), mk(180, 160, true)));
+  const a = mk(180, 120, true), b = mk(170, 100, true);        // a が右・上
+  knock(a, p, 1, true); knock(b, p, -1, false);
+  assert.equal(a.vx, CLASH.vx);
+  assert.equal(b.vx, -CLASH.vx);
+  assert.equal(a.vy, CLASH.hop, '上にいるほうは跳ねる');
+  assert.equal(b.vy, -50, '下のほうは変わらない');
+  // 地面ではすぐ横へずれる。壁の内側にとどまる
+  const g = mk(p.xMax - 3, 0, false);
+  knock(g, p, 1, false);
+  assert.ok(g.x <= p.xMax && g.x > p.xMax - 3);
+  const g2 = mk(180, 0, false);
+  knock(g2, p, -1, false);
+  assert.equal(g2.x, 180 - CLASH.slide);
+  // はじかれた空中のキャラは、そのまま横へ進む
+  const c = mk(180, 150, true);
+  knock(c, p, 1, false);
+  for (let i = 0; i < 10; i++) step(c, p, null);
+  assert.ok(c.x > 180 + 20);
+  console.log('OK  ぶつかり: 判定・はじく向き・上は跳ねる・壁の内側');
 }
