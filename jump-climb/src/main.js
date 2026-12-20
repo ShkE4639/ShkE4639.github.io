@@ -60,6 +60,7 @@ let other = null; // 同時に走る相手 { kind: 'shadow' | 'rival', run }(本
 const recordKey = () => gameplayKey(values) + ':s' + STAGE_VERSION;
 let practiced = loadJSON(KEY_PRACTICED, false) === true;
 let result = null;
+let lost = false;   // ライバルが先にゴールして、終わった
 let finishedAt = 0;
 let paused = false;
 
@@ -78,6 +79,7 @@ function newRun() {
   if (other && other.kind === 'rival') other.run.s.taken = state.taken; // アイテムは自分と相手で共有(先に取ったほうのもの)
   rec = createRecorder(values);
   result = null;
+  lost = false;
   notice = null;
   clash = null;
   lastClash = -999;
@@ -170,7 +172,7 @@ function relayItems() {
 // sim を1ステップ進める
 function advance() {
   const tap = input.take();
-  if (state.cleared) {
+  if (state.cleared || lost) {
     if (tap && performance.now() - finishedAt > RETRY_DELAY_MS) newRun();
     return;
   }
@@ -181,6 +183,21 @@ function advance() {
   if (other && other.kind === 'rival') { clashCheck(); relayItems(); }
   for (const ev of collectEvents(sfx, state)) audio.play(ev);   // 効果音(練習と本番のみ。advance が呼ばれるのはそのときだけ)
   if (state.cleared) onCleared();
+  else if (other && other.kind === 'rival' && other.run.s.cleared) onLost();   // ライバルが先にゴールしたら、その時点で終わり
+}
+
+// ライバルが先にゴールした(負け)
+function onLost() {
+  lost = true;
+  finishedAt = performance.now();
+  result = {
+    lost: true,
+    time: elapsedSeconds(state),
+    remain: Math.max(0, Math.round(p.stageHeight - state.y)),
+    jumps: state.jumps,
+    versus: null,
+    canRetry: false,
+  };
 }
 
 // ---- タイトル・説明画面のデモ(demo.js。本物の sim を決まったタップで動かす。見た目だけ) ----

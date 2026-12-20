@@ -98,6 +98,8 @@ export function createState() {
     lastGain: null,      // 直前のジャンプからの上昇量(px)
     lastTilt: null,      // 直前のジャンプの斜めの強さ(-1〜+1)
     jumpEvent: null,     // 直前のジャンプの情報(演出用)
+    crumbleCount: 0,     // 妨害ブロックが崩れた回数
+    crumbleEvent: null,  // 直前に崩れたブロック { n, x, y, w, h }(音・演出用)
     extras: [],          // 妨害で出たブロック { x, y, w, h, solidAt, dieAt }(solidAt のステップから当たる。dieAt で消える)
     interfered: 0,       // 妨害を受けた回数(0 でなければ、この run のタイムは普通の記録として扱わない)
     bumps: 0,            // ブロックに頭をぶつけた回数(効果音用)
@@ -206,7 +208,9 @@ function bumpFromBelow(s, o, ox, prevT) {
     s.y = o.y - size;
     s.vy = 0;
     s.bumps++;
+    return true;
   }
+  return false;
 }
 
 // 動くブロックの上に着地する判定(落下中だけ)。前のステップでブロックの上面より上にいて、いま上面に届いた/めり込んだら着地。
@@ -252,16 +256,24 @@ function collideObstacles(s, p) {
     // 2. 下から
     bumpFromBelow(s, o, o.x, prevT);
   }
-  // 妨害で出たブロック(予告のあいだは当たらない。出てから dieAt まで当たる)
+  // 妨害で出たブロック(岩)。出てから dieAt まで当たる。下からぶつかるたびにヒビが入り、hits 回ぶつかると崩れて消える。
   for (const e of s.extras) {
-    if (s.step >= e.solidAt && s.step < e.dieAt) bumpFromBelow(s, e, e.x, prevT);
+    if (s.step >= e.solidAt && s.step < e.dieAt && bumpFromBelow(s, e, e.x, prevT)) {
+      e.hp--;
+      if (e.hp <= 0) {
+        e.dieAt = s.step;                                  // 崩れる(次のステップで片づく)
+        s.crumbleCount++;
+        s.crumbleEvent = { n: s.crumbleCount, x: e.x, y: e.y, w: e.w, h: e.h };
+      }
+    }
   }
 }
 
 // 妨害: 相手(s)の頭の上にブロックを出す。出た瞬間から lifeSteps のあいだ当たる。
 // ブロックは、相手のすぐ上(頭から gap px 上)に、相手を中心に出る。上昇中にぶつかるので、横へよけると通れる。
 // warnSteps=0: 出た瞬間から当たる(予告のあいだに跳ぶと、ブロックを通り抜けてしまうため、予告はなし。画面の一言と音で知らせる)
-export const INTERFERE = { w: 120, h: 24, gap: 70, warnSteps: 0, lifeSteps: 180 };
+// hits=下からぶつかって崩れるまでの回数(岩) / lifeSteps=崩れなくても消えるまでの長さ(安全のため。600=10秒)
+export const INTERFERE = { w: 120, h: 24, gap: 70, warnSteps: 0, lifeSteps: 600, hits: 3 };
 
 export function addInterference(s, p) {
   const w = INTERFERE.w;
@@ -269,6 +281,7 @@ export function addInterference(s, p) {
   s.extras.push({
     x, y: s.y + WORLD.playerSize + INTERFERE.gap, w, h: INTERFERE.h,
     solidAt: s.step + INTERFERE.warnSteps,
+    hp: INTERFERE.hits,
     dieAt: s.step + INTERFERE.warnSteps + INTERFERE.lifeSteps,
   });
   s.interfered++;

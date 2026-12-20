@@ -2,7 +2,7 @@
 // カメラの動きや補間は「見た目だけ」の話なので、ここで完結させる(simには影響しない)。
 
 import { WORLD, STEP } from './config.js';
-import { elapsedSeconds, isActive } from './sim.js';
+import { elapsedSeconds, isActive, INTERFERE } from './sim.js';
 import { blockX } from './stage.js';
 import { TUTORIAL } from './demo.js';
 import { OPPONENTS } from './config.js';
@@ -197,15 +197,45 @@ export function createRenderer(canvas) {
       const top = sy(e.y + e.h);
       const bottom = sy(e.y);
       if (bottom < -20 || top > H + 20) continue;
-      {
-        ctx.fillStyle = main;
-        ctx.fillRect(e.x, top, e.w, bottom - top);
-        ctx.fillStyle = light;
-        ctx.fillRect(e.x, top, e.w, 3);
-        ctx.fillStyle = 'rgba(0,0,0,0.25)';
-        ctx.fillRect(e.x, bottom - 3, e.w, 3);
-      }
+      // 岩: 灰色の本体 + 上の縁だけ色つき(ピンク=自分に来たもの / 水色=相手に出したもの)。ぶつかるほどヒビが増える
+      ctx.fillStyle = '#6f6670';
+      ctx.fillRect(e.x, top, e.w, bottom - top);
+      ctx.fillStyle = main;
+      ctx.fillRect(e.x, top, e.w, 3);
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.fillRect(e.x, bottom - 4, e.w, 4);
+      ctx.strokeStyle = 'rgba(20,14,24,0.85)';
+      ctx.lineWidth = 2;
+      const dmg = INTERFERE.hits - e.hp;                   // ぶつかった回数
+      ctx.beginPath();
+      if (dmg >= 1) { ctx.moveTo(e.x + e.w * 0.30, top); ctx.lineTo(e.x + e.w * 0.38, top + (bottom - top) * 0.55); ctx.lineTo(e.x + e.w * 0.33, bottom); }
+      if (dmg >= 2) { ctx.moveTo(e.x + e.w * 0.70, top); ctx.lineTo(e.x + e.w * 0.60, top + (bottom - top) * 0.5); ctx.lineTo(e.x + e.w * 0.68, bottom); ctx.moveTo(e.x + e.w * 0.38, top + (bottom - top) * 0.55); ctx.lineTo(e.x + e.w * 0.52, top + (bottom - top) * 0.7); }
+      ctx.stroke();
     }
+  }
+
+  // 崩れた岩のかけら(下へ落ちながら消える)
+  const debris = [];
+  const seenCrumble = new WeakMap();
+  function checkCrumble(s) {
+    const ev = s.crumbleEvent;
+    if (!ev || seenCrumble.get(s) === ev.n) return;
+    seenCrumble.set(s, ev.n);
+    for (let i = 0; i < 12; i++) {
+      debris.push({ t0: performance.now(), x: ev.x + (i + 0.5) * (ev.w / 12), y: ev.y + ev.h / 2, vx: (i - 5.5) * 14, vy: 60 + (i % 3) * 40, size: 5 + (i % 3) * 2 });
+    }
+  }
+  function drawDebris() {
+    const now = performance.now();
+    for (let i = debris.length - 1; i >= 0; i--) {
+      const d = debris[i];
+      const t = (now - d.t0) / 1000;
+      if (t > 0.7) { debris.splice(i, 1); continue; }
+      ctx.globalAlpha = 1 - t / 0.7;
+      ctx.fillStyle = '#8b8190';
+      ctx.fillRect(d.x + d.vx * t - d.size / 2, sy(d.y - d.vy * t - 500 * t * t) - d.size / 2, d.size, d.size);
+    }
+    ctx.globalAlpha = 1;
   }
 
   // 相手(影・ライバル)。半透明で、本物のキャラの後ろに描く。影は青、ライバルはピンク。
@@ -637,6 +667,14 @@ export function createRenderer(canvas) {
     ctx.fillStyle = 'rgba(8,10,20,0.78)';
     ctx.fillRect(0, 0, W, H);
     const x = W / 2;
+    if (result.lost) {                               // ライバルが先にゴールした
+      text('LOSE...', x, 190, 34, '#ff9a9a', 'center', true);
+      text('ライバルが先にゴール!', x, 240, 20, '#fff', 'center', true);
+      text(`ゴールまで あと ${result.remain} px`, x, 270, 15, '#cfd6e6', 'center');
+      text(`経過 ${result.time.toFixed(2)} 秒 / ジャンプ ${result.jumps} 回`, x, 300, 15, '#fff', 'center');
+      if (result.canRetry) text('タップでリトライ', x, 420, 20, '#fff', 'center', true);
+      return;
+    }
     text(result.practice ? '練習クリア!' : 'CLEAR!', x, 190, 34, '#ffd54a', 'center', true);
     text(`タイム ${result.time.toFixed(2)} 秒`, x, 240, 24, '#fff', 'center', true);
     if (result.practice) text('練習では、ベストは記録されません', x, 270, 14, '#cfd6e6', 'center');
@@ -671,6 +709,9 @@ export function createRenderer(canvas) {
     const rj = state.rejectEvent;
     if (rj && rj.n !== lastRejectN) { lastRejectN = rj.n; rejects.push({ t0: performance.now(), x: rj.x, y: rj.y }); }
     drawWorld(state, p, py, px, showZones, other, alpha, clash);
+    checkCrumble(state);
+    if (other && other.kind === 'rival') checkCrumble(other.s);
+    drawDebris();
     drawMarkers(showMarkers || overlay !== null); // タイトル・説明のデモでは、タップの衝撃を必ず見せる
     drawWind();
     drawRejects();

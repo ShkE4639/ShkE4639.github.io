@@ -85,6 +85,10 @@ export function createAudio() {
       case 'clear':
         CLEAR_NOTES.forEach((f, i) => tone({ type: 'triangle', f0: f, f1: f, dur: 0.22, gain: 0.30 }, { delay: i * 0.09 }));
         break;
+      case 'crumble': // 岩が崩れた(ガラガラ)
+        tone({ type: 'sawtooth', f0: 220, f1: 50, dur: 0.28, gain: 0.22 });
+        tone({ type: 'square', f0: 140, f1: 40, dur: 0.22, gain: 0.18 }, { delay: 0.04 });
+        break;
       case 'hit':    // 相手のアイテムの影響を受けた(下がる音)
         tone({ type: 'square', f0: 520, f1: 180, dur: 0.18, gain: 0.2 });
         break;

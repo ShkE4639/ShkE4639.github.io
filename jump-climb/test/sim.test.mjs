@@ -917,3 +917,30 @@ console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);
   assert.ok(c.x > 180 + 20);
   console.log('OK  ぶつかり: 判定・はじく向き・上は跳ねる・壁の内側');
 }
+
+// 39. 妨害ブロックは岩: 下からぶつかるたびにヒビが入り、hits 回目で崩れて消える。崩れたあとは通れる
+{
+  const p = deriveParams({ ...values, useObstacles: 0 });
+  const s = createState(); s.phase = 'running'; s.startStep = 0;
+  addInterference(s, p);
+  const e = s.extras[0];
+  assert.equal(e.hp, INTERFERE.hits);
+  const jumpAndWait = () => { step(s, p, { x: s.x, y: 400 }); for (let i = 0; i < 90; i++) step(s, p, null); };
+  for (let k = 1; k <= INTERFERE.hits; k++) {
+    assert.ok(s.extras.length === 1, `${k}回目の前は、まだある`);
+    jumpAndWait();
+    assert.equal(s.bumps, k, `${k}回ぶつかった`);
+  }
+  assert.equal(s.extras.length, 0, `${INTERFERE.hits}回ぶつかると崩れて消える`);
+  assert.equal(s.crumbleCount, 1);
+  assert.equal(s.crumbleEvent.n, 1);
+  const before = s.bumps;
+  jumpAndWait();
+  assert.equal(s.bumps, before, '崩れたあとはぶつからない');
+  // 崩れなくても、lifeSteps で消える
+  const t = createState(); addInterference(t, p);
+  for (let i = 0; i < INTERFERE.lifeSteps + 2; i++) step(t, p, null);
+  assert.equal(t.extras.length, 0);
+  assert.equal(t.crumbleCount, 0);
+  console.log('OK  妨害ブロック(岩): 3回ぶつかると崩れる・崩れたあとは通れる');
+}
