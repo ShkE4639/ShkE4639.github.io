@@ -4,7 +4,7 @@
 import { WORLD, STEP } from './config.js';
 import { elapsedSeconds, isActive, INTERFERE } from './sim.js';
 import { blockX } from './stage.js';
-import { TUTORIAL } from './demo.js';
+import { LESSONS } from './lessons.js';
 import { OPPONENTS } from './config.js';
 
 const W = WORLD.width;
@@ -40,6 +40,11 @@ export const BUTTONS = {
   skip:     { x: W / 2 - 80,  y: 590, w: 160, h: 30 },   // 説明画面: とばす
   opponent: { x: W / 2 - 100, y: 534, w: 200, h: 36 },   // タイトル: 相手の切り替え
   toStart:  { x: W / 2 - 100, y: 456, w: 200, h: 50 },   // 練習クリア後: 本番へ
+  menuBasic:  { x: W / 2 - 110, y: 190, w: 220, h: 58 },  // 練習メニュー: 基本の操作
+  menuTA:     { x: W / 2 - 110, y: 262, w: 220, h: 58 },  // 練習メニュー: タイムアタック
+  menuBattle: { x: W / 2 - 110, y: 334, w: 220, h: 58 },  // 練習メニュー: バトル
+  menuFree:   { x: W / 2 - 100, y: 426, w: 200, h: 40 },  // 練習メニュー: 自由に練習
+  menuBack:   { x: W / 2 - 80,  y: 490, w: 160, h: 36 },  // 練習メニュー: もどる
 };
 
 export function createRenderer(canvas) {
@@ -649,18 +654,34 @@ export function createRenderer(canvas) {
     if (!practiced) text('はじめての方は「練習」から', W / 2, 598, 14, '#ffd54a', 'center', true);
   }
 
+  // 練習メニュー: 見たい説明を選ぶ。後ろでは、基本のデモが動く。
+  function drawMenu(practiced) {
+    ctx.fillStyle = 'rgba(8,10,20,0.62)';
+    ctx.fillRect(0, 0, W, H);
+    text('練習モード', W / 2, 96, 28, '#fff', 'center', true);
+    text('見たい説明を選んでください', W / 2, 130, 14, '#cfd6e6', 'center');
+    drawButton(BUTTONS.menuBasic, '基本の操作', !practiced);
+    drawButton(BUTTONS.menuTA, 'タイムアタック', false);
+    drawButton(BUTTONS.menuBattle, 'バトル(アイテム)', false);
+    drawSmallButton(BUTTONS.menuFree, '説明なしで練習する');
+    drawSmallButton(BUTTONS.menuBack, '◀ タイトルへ');
+    if (!practiced) text('はじめての方は「基本の操作」から', W / 2, 168, 13, '#ffd54a', 'center', true);
+  }
+
   // 説明画面: 後ろで、その場面のデモが動く。下に説明と「次へ」。
-  function drawTutorial(step) {
-    const t = TUTORIAL[step];
+  function drawTutorial(lessonKey, step) {
+    const lesson = LESSONS[lessonKey];
+    const t = lesson.pages[step];
+    const last = step === lesson.pages.length - 1;
     ctx.fillStyle = 'rgba(8,10,20,0.35)';
     ctx.fillRect(0, 0, W, H);
-    text(`${step + 1} / ${TUTORIAL.length}`, W / 2, 62, 13, '#cfd6e6', 'center');
+    text(`${lesson.name}  ${step + 1} / ${lesson.pages.length}`, W / 2, 62, 13, '#cfd6e6', 'center');
     text(t.title, W / 2, 98, 22, '#fff', 'center', true);
     ctx.fillStyle = 'rgba(8,10,20,0.72)';
     ctx.fillRect(24, 384, W - 48, 122);
-    t.lines.forEach((line, i) => text(line, W / 2, 412 + i * 28, 16, '#fff', 'center', i === 0));
-    drawButton(BUTTONS.next, step === TUTORIAL.length - 1 ? '練習する' : '次へ', true);
-    text('とばして練習へ', W / 2, BUTTONS.skip.y + 20, 14, '#cfd6e6', 'center');
+    t.lines.forEach((line, i) => text(line, W / 2, 410 + i * 26, 15, '#fff', 'center', i === 0));
+    drawButton(BUTTONS.next, last ? (lessonKey === 'basic' ? '練習する' : 'メニューへ') : '次へ', true);
+    text(lessonKey === 'basic' ? 'とばして練習へ' : 'メニューへもどる', W / 2, BUTTONS.skip.y + 20, 14, '#cfd6e6', 'center');
   }
 
   function drawResult(result) {
@@ -693,10 +714,10 @@ export function createRenderer(canvas) {
   }
 
   // 1フレーム描く。alpha = 「次のステップまでどれだけ進んだか」(0〜1)で、動きを滑らかにする。
-  function draw({ state, p, alpha, frameDt, result, showZones, showMarkers, showWind, overlay = null, assist = null, other = null, versusHint = false, minimap = false, notice = null, clash = null }) {
+  function draw({ state, p, alpha, frameDt, result, showZones, showMarkers, showWind, overlay = null, assist = null, other = null, versusHint = false, minimap = false, notice = null, clash = null, camFocus = null }) {
     const py = state.prevY + (state.y - state.prevY) * alpha;
     const px = state.prevX + (state.x - state.prevX) * alpha;
-    camY += (py - camY) * (1 - Math.exp(-frameDt * 12)); // カメラはなめらかに追従
+    camY += ((camFocus ?? py) - camY) * (1 - Math.exp(-frameDt * 12)); // カメラはなめらかに追従
 
     // 新しいジャンプがあれば、風の演出を出す(ゲームがやり直されたら、リセットする)
     if (state !== lastState) { lastState = state; lastJumpN = 0; lastRejectN = 0; winds.length = 0; rejects.length = 0; }
@@ -718,7 +739,8 @@ export function createRenderer(canvas) {
     drawAssist(assist, state, p, overlay === null);
     if (overlay) {
       if (overlay.type === 'title') drawTitle(overlay.practiced, overlay.opponent);
-      else drawTutorial(overlay.step);
+      else if (overlay.type === 'menu') drawMenu(overlay.practiced);
+      else drawTutorial(overlay.lesson, overlay.step);
       return;
     }
     drawHud(state, p, other);

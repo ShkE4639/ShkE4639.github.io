@@ -17,7 +17,8 @@ import { deriveParams, createState, step, elapsedSeconds, sendItem, clashing, kn
 import { createInput } from './input.js';
 import { createRecorder, recordTap } from './recorder.js';
 import { createRenderer, BUTTONS } from './render.js';
-import { createDemo, demoStep, TUTORIAL } from './demo.js';
+import { createDemo, demoStep } from './demo.js';
+import { LESSONS } from './lessons.js';
 import { createAssist, updateAssist } from './assist.js';
 import { createShadow, stepShadow } from './shadow.js';
 import { createRival, stepRival, compareRun } from './rival.js';
@@ -43,6 +44,7 @@ const renderer = createRenderer(canvas);
 //   'play'     本番(補助表示なし)
 let mode = 'title';
 let tutStep = 0;
+let lesson = 'basic';   // いま見ている説明('basic' | 'timeattack' | 'battle')
 const isPlaying = () => mode === 'practice' || mode === 'play';
 const input = createInput(canvas, renderer.toLogical, (tap) => { if (isPlaying()) renderer.addMarker(tap); });
 
@@ -204,9 +206,9 @@ function onLost() {
 let demo = null;
 
 function newDemo() {
-  const kind = mode === 'tutorial' ? TUTORIAL[tutStep].kind : 'side'; // タイトルでは、斜めのデモ
+  const kind = mode === 'tutorial' ? LESSONS[lesson].pages[tutStep].kind : 'side'; // タイトルでは、斜めのデモ
   demo = createDemo(values, kind);
-  renderer.snapCamera(0);
+  renderer.snapCamera(demo.s.y);
 }
 
 function advanceDemo() {
@@ -224,8 +226,16 @@ function startGame() {            // 本番
   resetTiming();
 }
 
-function startTutorial() {        // 説明画面(最初の1枚目から)
+function startMenu() {            // 練習メニュー(見たい説明を選ぶ)
+  mode = 'menu';
+  input.clear();
+  newDemo();
+  resetTiming();
+}
+
+function startTutorial(key) {     // 説明画面(選んだ説明の、最初の1枚目から)
   mode = 'tutorial';
+  lesson = key;
   tutStep = 0;
   input.clear();
   newDemo();
@@ -234,7 +244,7 @@ function startTutorial() {        // 説明画面(最初の1枚目から)
 
 function nextTutorial() {
   tutStep++;
-  if (tutStep >= TUTORIAL.length) { startPractice(); return; }
+  if (tutStep >= LESSONS[lesson].pages.length) { if (lesson === 'basic') startPractice(); else startMenu(); return; }
   input.clear();
   newDemo();
 }
@@ -271,13 +281,17 @@ function frame(now) {
   if (result) result.canRetry = performance.now() - finishedAt > RETRY_DELAY_MS;
   renderer.draw({
     state: inDemo ? demo.s : state, p: inDemo ? demo.p : p, alpha: acc / STEP, frameDt, result: inDemo ? null : result,
-    overlay: mode === 'title' ? { type: 'title', practiced, opponent: values.opponent } : mode === 'tutorial' ? { type: 'tutorial', step: tutStep } : null,
+    overlay: mode === 'title' ? { type: 'title', practiced, opponent: values.opponent }
+      : mode === 'menu' ? { type: 'menu', practiced }
+      : mode === 'tutorial' ? { type: 'tutorial', lesson, step: tutStep } : null,
     assist: inDemo ? demo.assist : assist,
     versusHint: !inDemo && isBattle(values),
-    clash: clash && performance.now() - clash.t0 < 450 ? clash : null,
+    clash: (inDemo ? demo.clash : clash) && performance.now() - (inDemo ? demo.clash : clash).t0 < 450 ? (inDemo ? demo.clash : clash) : null,
     notice: !inDemo && notice && performance.now() < notice.until ? notice : null,
     minimap: !inDemo && mode === 'play' && values.opponent >= 1,   // 相手がいるときだけ
-    other: !inDemo && other && other.run.active ? { s: other.run.s, kind: other.kind } : null,
+    // 相手がいる説明では、自分と相手の真ん中あたりを映す(相手が下の説明の裏に隠れないように)
+    camFocus: inDemo && demo.other ? demo.s.y - Math.max(-90, Math.min(90, (demo.s.y - demo.other.s.y) / 2)) : null,
+    other: inDemo ? demo.other : (other && other.run.active ? { s: other.run.s, kind: other.kind } : null),
     showZones: values.showZones === 1,
     showMarkers: values.showTapMarker === 1,
     showWind: values.showWind === 1,
@@ -291,7 +305,7 @@ const q = (n) => Math.round(n * 10) / 10;
 window.addEventListener('keydown', (e) => {
   if (e.repeat || paused) return;
   if (mode === 'title') {
-    if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); if (practiced) startGame(); else startTutorial(); }
+    if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); if (practiced) startGame(); else startMenu(); }
     return;
   }
   if (mode === 'tutorial') {
@@ -350,7 +364,7 @@ canvas.addEventListener('pointerdown', (e) => {
   const hitRaw = (b) => pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h;
   const hit = (b) => { const r = hitRaw(b); if (r) audio.play({ name: 'ui' }); return r; }; // ボタンを押したら、カチッ
   if (mode === 'title') {
-    if (hit(BUTTONS.practice)) startTutorial();
+    if (hit(BUTTONS.practice)) startMenu();
     else if (hit(BUTTONS.start)) startGame();
     else if (hit(BUTTONS.opponent)) {            // 相手を順に切り替える(なし→影→ライバル弱→普通→強→なし)
       const next = (values.opponent + 1) % OPPONENTS.length;
@@ -358,9 +372,15 @@ canvas.addEventListener('pointerdown', (e) => {
       panel.setValue('opponent', next);          // 調整パネルの表示も合わせる
       saveJSON(KEY_PARAMS, values);
     }
+  } else if (mode === 'menu') {
+    if (hit(BUTTONS.menuBasic)) startTutorial('basic');
+    else if (hit(BUTTONS.menuTA)) startTutorial('timeattack');
+    else if (hit(BUTTONS.menuBattle)) startTutorial('battle');
+    else if (hit(BUTTONS.menuFree)) startPractice();
+    else if (hit(BUTTONS.menuBack)) showTitle();
   } else if (mode === 'tutorial') {
     if (hit(BUTTONS.next)) nextTutorial();
-    else if (hit(BUTTONS.skip)) startPractice();
+    else if (hit(BUTTONS.skip)) { if (lesson === 'basic') startPractice(); else startMenu(); }
   } else if (mode === 'practice' && result && result.canRetry && hit(BUTTONS.toStart)) {
     startGame();
   }

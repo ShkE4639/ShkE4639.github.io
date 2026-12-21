@@ -944,3 +944,38 @@ console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);
   assert.equal(t.crumbleCount, 0);
   console.log('OK  妨害ブロック(岩): 3回ぶつかると崩れる・崩れたあとは通れる');
 }
+
+// 40. 練習モードの説明: 3つのレッスンの全ページのデモが、最後まで動いて終わる。アイテム・岩・乗る・ぶつかりが、説明どおりに起きる
+{
+  const { LESSONS, LESSON_KEYS } = await import('../src/lessons.js');
+  const { createDemo, demoStep } = await import('../src/demo.js');
+  assert.deepEqual(LESSON_KEYS, ['basic', 'timeattack', 'battle']);
+  assert.equal(LESSONS.basic.pages.length, 5);
+  const run = (kind) => {
+    const d = createDemo(values, kind);
+    let n = 0, rode = false;
+    while (!d.done && n < 1500) { demoStep(d); n++; if (d.s.ride) rode = true; }
+    return { d, n, rode };
+  };
+  for (const key of LESSON_KEYS) {
+    for (const pg of LESSONS[key].pages) {
+      assert.ok(pg.title && pg.lines.length >= 2 && pg.lines.length <= 4, `${key}/${pg.kind}: 説明は2〜4行`);
+      for (const line of pg.lines) assert.ok(line.length <= 20, `${key}/${pg.kind}: 1行が長すぎる: ${line}`);
+      const { d, n } = run(pg.kind);
+      assert.ok(d.done && n < 1000, `${key}/${pg.kind}: デモが終わる(${n}ステップ)`);
+    }
+  }
+  const high = run('high').d;     assert.deepEqual(high.s.taken, [0]);
+  const bad = run('bad').d;       assert.deepEqual(bad.s.taken, [0]); assert.ok(bad.s.effects.low > 0);
+  const slow = run('slow').d;     assert.deepEqual(slow.s.taken, [0]); assert.ok(slow.copy.effects.low > 0, '相手のジャンプが低くなる');
+  assert.ok(slow.copy.y < slow.s.y, '相手が遅れる');
+  const rock = run('rock').d;     assert.ok(rock.copy.bumps >= 1, '相手が岩にぶつかる');
+  const rule = run('rule').d;     assert.deepEqual(rule.s.taken, [0], '効果中は、2つ目を取らない');
+  assert.ok(rule.s.y > rule.p.items[1].y, '2つ目のアイテムの高さを通り過ぎた');
+  const fixed = run('fixed').d;   assert.ok(fixed.s.bumps >= 2, '赤いブロックにぶつかる'); assert.ok(fixed.s.x > fixed.p.obstacles[0].x + fixed.p.obstacles[0].w, '横へよけて登る');
+  assert.ok(run('ride').rode, '動くブロックに乗る');
+  const clash = run('clash').d;   assert.ok(clash.lastClash > 0, '空中でぶつかる'); assert.ok(clash.s.x < clash.copy.x, 'はじかれて、左右に分かれる');
+  assert.ok(run('shadow').d.shadow.y > 0, '影が動く');
+  assert.ok(run('race').d.rival.s.y > 0, 'ライバルが動く');
+  console.log('OK  練習の説明: 全ページのデモが動いて終わる・アイテム/岩/乗る/ぶつかりが説明どおりに起きる');
+}

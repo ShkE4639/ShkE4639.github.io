@@ -4,7 +4,10 @@
 // d.done が true になったら、最初から作り直す。
 
 import { WORLD } from './config.js';
-import { deriveParams, createState, step } from './sim.js';
+import { deriveParams, createState, step, sendItem, clashing, knock, CLASH } from './sim.js';
+import { blockX } from './stage.js';
+import { createRival, stepRival } from './rival.js';
+import { LESSONS } from './lessons.js';
 import { createAssist, updateAssist } from './assist.js';
 
 export const TAP_Y = 285;     // デモのタップの高さ(キャラの足元の画面位置 約224 より下)
@@ -12,19 +15,8 @@ const START_WAIT = 40;        // 最初のタップまでの待ち(ステップ)
 const TAP_AT_FALL = 4;        // 落ちはじめてから何ステップ目にタップするか
 const SIDE_DX = [-70, 0, 70, 0]; // 「斜め」のデモ: 各ジャンプのタップ位置(キャラからのずれ)
 
-// 説明画面の内容。kind がデモの種類(下の demoStep の case と対応)。
-export const TUTORIAL = [
-  { kind: 'tap', title: '① タップでジャンプ',
-    lines: ['キャラの「下」をタップすると、', '真上へ跳びます。'] },
-  { kind: 'chain', title: '② 落ちはじめたら、もう一度',
-    lines: ['頂点を過ぎて落ちはじめたら、', 'もう一度タップ。空中でまた跳べます。', 'これをくり返して、上へ登ります。'] },
-  { kind: 'side', title: '③ 左右にも跳べる',
-    lines: ['左下をタップ → 右上へ', '右下をタップ → 左上へ', '押された側と、反対へ跳びます。'] },
-  { kind: 'wall', title: '④ 壁ぎわのコツ',
-    lines: ['壁ぎわで動けなくなったら、', '黄色い線の「外側」をタップ。', '壁から離れられます。'] },
-  { kind: 'goal', title: '⑤ ゴールをめざそう',
-    lines: ['一番上のラインまで登るとクリア。', 'タイムを縮めましょう。', 'つぎは、練習です。'] },
-];
+// 説明画面の内容は lessons.js にある。(基本の操作の5枚は、これまでどおり TUTORIAL として取り出せる)
+export const TUTORIAL = LESSONS.basic.pages;
 
 // kind ごとの補助表示(デモの中でも、練習と同じ表示を見せる)
 const DEMO_ASSIST = {
@@ -33,22 +25,160 @@ const DEMO_ASSIST = {
   wall: { wall: true },
 };
 
+// ---- バトル・タイムアタックの説明用のデモ(ブロック・アイテム・相手を、デモ専用に置く) ----
+const X_ME = 110;      // 自分の最初の横位置
+const X_OTHER = 250;   // 相手(コピー・ライバル)の最初の横位置
+const SHADOW_DELAY = 50; // 影のデモ: 自分のタップを、何ステップ遅れて繰り返すか
+const item = (kind, y, x = X_ME) => ({ kind, x, y });
+
+// kind ごとの、ブロック・アイテム・相手。opponent: 'bot'=ライバル(自動) / 'copy'=自分と同じ動きをする相手 / 'shadow'=自分の動きを遅れて繰り返す
+const SPECS = {
+  race:   { opponent: 'bot' },
+  fixed:  { obstacles: (p) => [{ kind: 'fixed', x: p.lineL, y: 120, w: 170, h: 24 }] },
+  ride:   { obstacles: (p) => [{ kind: 'move', x: p.lineL, y: 150, w: 90, h: 24, minX: p.lineL, maxX: p.lineR - 90, period: 360, phase: 0 }] },
+  high:   { items: () => [item('high', 110)] },
+  bad:    { items: () => [item('bad', 110)] },
+  slow:   { items: () => [item('slow', 110)], opponent: 'copy' },
+  rock:   { items: () => [item('block', 110)], opponent: 'copy' },
+  rule:   { items: () => [item('high', 110), item('high', 330)] },
+  clash:  { opponent: 'copy' },
+  shadow: { opponent: 'shadow' },
+};
+
 export function createDemo(values, kind) {
+  const spec = SPECS[kind];
   const p = deriveParams({
     ...values,
     useObstacles: 0,
     onlyBelowTap: 1,
     stageHeight: kind === 'goal' ? 900 : 4000, // ゴールのデモだけ短いステージ。他は、設定に関係なく十分高くする(途中でクリアしないように)
   });
-  return {
+  const d = {
     kind, p, s: createState(), assist: createAssist(DEMO_ASSIST[kind] || {}),
-    k: 0, wait: 0, hold: 0, stage: 'walk', done: false,
+    k: 0, wait: 0, hold: 0, t: 0, stage: 'walk', done: false,
+    other: null, copy: null, rival: null, shadow: null, queue: [], seenItem: 0, clash: null, lastClash: -999,
   };
+  if (!spec) return d;
+  p.obstacles = spec.obstacles ? spec.obstacles(p) : [];     // この説明のためだけに置くブロック・アイテム
+  p.items = spec.items ? spec.items(p) : [];
+  d.special = true;
+  if (kind !== 'ride' && kind !== 'clash') d.s.x = X_ME;
+  if (spec.opponent === 'bot') {
+    d.rival = createRival(1, 11);
+    d.rival.s.x = X_OTHER;
+    d.other = { s: d.rival.s, kind: 'rival' };
+  } else if (spec.opponent === 'copy') {
+    d.copy = createState();
+    d.copy.x = X_OTHER;
+    if (kind !== 'clash') d.copy.taken = d.s.taken;           // アイテムは、自分と相手で共有(先に取ったほうのもの)
+    d.other = { s: d.copy, kind: 'rival' };
+  } else if (spec.opponent === 'shadow') {
+    d.shadow = createState();
+    d.shadow.x = X_ME;
+    d.other = { s: d.shadow, kind: 'shadow' };
+  }
+  if (kind === 'ride') {                                       // 動くブロックの真上から、落ちてくる
+    const o = p.obstacles[0];
+    Object.assign(d.s, { phase: 'running', startStep: 0, onGround: false, falling: true, y: 330, prevY: 330, vy: 0 });
+    d.s.x = d.s.prevX = blockX(o, 24) + o.w / 2;
+  }
+  if (kind === 'clash') {                                      // 空中で、左右から近づく
+    const set = (st, x, vx) => Object.assign(st, { phase: 'running', startStep: 0, onGround: false, falling: true, x, prevX: x, y: 150, prevY: 150, vy: 0, vx });
+    set(d.s, 100, 300);
+    set(d.copy, 260, -300);
+  }
+  return d;
 }
 
 const below = (x) => ({ x: Math.min(WORLD.width, Math.max(0, x)), y: TAP_Y });
 
 export function demoStep(d) {
+  d.t++;
+  if (d.special && (d.kind === 'ride' || d.kind === 'clash') && d.t < 36) return null; // 空中から始まるデモは、見はじめに少し止める
+  if (d.special) return specialStep(d);
+  return classicStep(d);
+}
+
+// タップを、落ちはじめて TAP_AT_FALL ステップ目に、真下へ(st の位置から)
+const fallTap = (st) => (st.falling && st.fallSteps === TAP_AT_FALL ? below(st.x) : null);
+
+// 説明用の特別なデモ(ブロック・アイテム・相手があるもの)
+function specialStep(d) {
+  const { s, p } = d;
+  let tap = null;
+  if (s.phase === 'ready') {
+    if (++d.wait === START_WAIT) tap = below(s.x);
+  } else {
+    switch (d.kind) {
+      case 'fixed': { // 下からぶつかる(2回) → 右へずれて、横から登る
+        const blk = p.obstacles[0];
+        const side = blk.x + blk.w + 30;                  // ブロックの右端より、右
+        // ぶつかったあとは、いったん落ちてから(ぶつかるのが見えるように)次のタップ
+        if (s.falling && s.fallSteps === (s.bumps === 0 ? TAP_AT_FALL : 16)) {
+          if (s.bumps >= 2 && s.x < side) tap = below(s.x - 70);   // 左下をタップ → 右上へ
+          else tap = below(s.x);
+        }
+        if (s.bumps >= 2 && s.x >= side && s.y > blk.y + blk.h + 40) d.done = true;
+        break;
+      }
+      case 'ride': { // 乗って運ばれる → 少ししてから、タップで跳ぶ
+        if (s.onGround && s.ride) {
+          if (++d.hold >= 130) { tap = below(s.x); d.stage = 'jumped'; }
+        }
+        if (d.stage === 'jumped' && s.falling && s.fallSteps > 20) d.done = true;
+        break;
+      }
+      case 'shadow': // 斜めに登る(影が、少し遅れて同じ動きをする)
+        if (s.falling && s.fallSteps === TAP_AT_FALL) { tap = below(s.x + SIDE_DX[d.k % SIDE_DX.length]); d.k++; }
+        if (d.t > 640) d.done = true;
+        break;
+      case 'clash': // タップなし。はじかれて、着地したら終わり
+        if (s.onGround && d.copy.onGround && ++d.hold > 50) d.done = true;
+        break;
+      case 'race':
+        tap = fallTap(s);
+        if (d.t > 640) d.done = true;
+        break;
+      default: // high / bad / slow / rock / rule: 落ちはじめに、真上へのタップ
+        tap = fallTap(s);
+        if (s.jumps >= 5 && ++d.hold > 80) d.done = true;       // 5回跳んで、効果を見せたら終わり
+    }
+  }
+  if (d.t > 900) d.done = true;                              // 念のため(止まってしまっても、やり直す)
+
+  step(s, p, tap);
+
+  if (d.copy) {                                              // 自分と同じタイミングで跳ぶ相手
+    let tapR = null;
+    if (d.copy.phase === 'ready') tapR = tap ? below(d.copy.x) : null;
+    else if (d.kind === 'rock' && d.copy.bumps > 0) tapR = d.copy.falling && d.copy.fallSteps === 16 ? below(d.copy.x) : null; // 岩にぶつかったら、いったん落ちてから跳ぶ(ヒビが増えるのが見える)
+    else tapR = fallTap(d.copy);
+    if (d.kind === 'clash') step(d.copy, p, null);
+    else step(d.copy, p, tapR);
+  }
+  if (d.rival) stepRival(d.rival, p, s.phase === 'running'); // ライバル(自動)
+  if (d.shadow) {                                            // 自分のタップを、遅れて繰り返す影
+    d.queue.push(tap);
+    step(d.shadow, p, d.queue.length > SHADOW_DELAY ? d.queue.shift() : null);
+  }
+
+  // アイテムを取ったら、相手に渡す(遅・妨)。main.js と同じ
+  if (d.other && s.itemEvent && s.itemEvent.n !== d.seenItem) {
+    d.seenItem = s.itemEvent.n;
+    sendItem(s.itemEvent.kind, d.other.s, p);
+  }
+  // 空中でぶつかったら、はじく。main.js と同じ
+  if (d.copy && d.kind === 'clash' && !s.onGround && !d.copy.onGround && s.step - d.lastClash > CLASH.cooldown && clashing(s, d.copy)) {
+    d.lastClash = s.step;
+    const dir = s.x >= d.copy.x ? 1 : -1;
+    knock(s, p, dir, false);
+    knock(d.copy, p, -dir, false);
+    d.clash = { x: (s.x + d.copy.x) / 2, y: (s.y + d.copy.y) / 2 + WORLD.playerSize / 2, t0: performance.now() };
+  }
+  return tap;
+}
+
+function classicStep(d) {
   const { s, p } = d;
   const atFall = s.falling && s.fallSteps === TAP_AT_FALL;
   let tap = null;
