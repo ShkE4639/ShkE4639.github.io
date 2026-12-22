@@ -22,8 +22,10 @@ export function deriveParams(values) {
   const T = values.apexTime;
   const g = (2 * H) / (T * T);
   const half = WORLD.playerSize / 2;
-  const obstacles = values.useObstacles === 1
-    ? buildObstacles(values.wallInset, WORLD.width - values.wallInset).filter((o) => o.y < values.stageHeight)
+  // useObstacles: 0=障害物なし / 1=すべて(赤・橙のブロックとアイテム。バトル) / 2=赤い固定ブロックだけ(タイムアタックの「赤ブロック」ステージ)
+  const obstacles = values.useObstacles >= 1
+    ? buildObstacles(values.wallInset, WORLD.width - values.wallInset)
+        .filter((o) => o.y < values.stageHeight && (values.useObstacles === 1 || o.kind === 'fixed'))
     : [];
   return {
     g,

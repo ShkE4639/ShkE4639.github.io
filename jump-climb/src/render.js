@@ -38,8 +38,10 @@ export const BUTTONS = {
   start:    { x: W / 2 - 100, y: 466, w: 200, h: 56 },   // タイトル: スタート
   next:     { x: W / 2 - 100, y: 520, w: 200, h: 56 },   // 説明画面: 次へ
   skip:     { x: W / 2 - 80,  y: 590, w: 160, h: 30 },   // 説明画面: とばす
-  opponent: { x: W / 2 - 100, y: 534, w: 200, h: 36 },   // タイトル: 相手の切り替え
+  opponent: { x: W / 2 - 100, y: 534, w: 200, h: 36 },   // タイトル: モードの切り替え
+  stage:    { x: W / 2 - 100, y: 576, w: 200, h: 32 },   // タイトル: タイムアタックのステージ切り替え
   toStart:  { x: W / 2 - 100, y: 456, w: 200, h: 50 },   // 練習クリア後: 本番へ
+  toMenu:   { x: W / 2 - 100, y: 516, w: 200, h: 44 },   // 練習クリア後: 練習メニューへ
   menuBasic:  { x: W / 2 - 110, y: 190, w: 220, h: 58 },  // 練習メニュー: 基本の操作
   menuTA:     { x: W / 2 - 110, y: 262, w: 220, h: 58 },  // 練習メニュー: タイムアタック
   menuBattle: { x: W / 2 - 110, y: 334, w: 220, h: 58 },  // 練習メニュー: バトル
@@ -592,7 +594,7 @@ export function createRenderer(canvas) {
     else text(label, fx, fy + 138, 16, '#ffd54a', 'center', true);
   }
 
-  function drawReady(state, versusHint) {
+  function drawReady(state, stageHint) {
     drawTapHint(state.x, sy(0), 'ここをタップ');
 
     const y = H * 0.62;
@@ -601,10 +603,12 @@ export function createRenderer(canvas) {
     text('真下=真上へ / 左下=右上へ / 右下=左上へ', W / 2, y + 50, 13, '#ffd54a', 'center');
     text('緑=いまタップ有効 / 橙=無効', W / 2, y + 72, 13, '#cfd6e6', 'center');
     text('右上の「調整」で数値を変えられます', W / 2, y + 94, 13, '#cfd6e6', 'center');
-    if (versusHint) {                                // バトルだけ、障害物の説明
+    if (stageHint) {                                 // 障害物のあるステージの説明
       text('赤いブロック: 上昇中だけ当たる(落下中は通り抜け)', W / 2, y + 116, 12, '#ff9fb2', 'center');
+    }
+    if (stageHint === 'all') {
       text('橙のブロック: 左右に動く(上に乗れる)', W / 2, y + 134, 12, '#ffcf8a', 'center');
-      text('丸いアイテム: 高=高く跳ぶ 抜=すり抜け 遅=相手を低く 妨=相手に妨害 罠=自分が低く', W / 2, y + 152, 12, '#ffd54a', 'center');
+      text('丸いアイテム: 高=高く跳ぶ 遅=相手を低く 妨=岩を出す 罠=自分が低く', W / 2, y + 152, 12, '#ffd54a', 'center');
     }
   }
 
@@ -643,7 +647,7 @@ export function createRenderer(canvas) {
   }
 
   // タイトル画面: 後ろで自動プレイのデモが動く。初めて(practiced=false)は「練習」を、2回目以降は「スタート」を目立たせる。
-  function drawTitle(practiced, opponent) {
+  function drawTitle(practiced, opponent, stage) {
     ctx.fillStyle = 'rgba(8,10,20,0.42)';
     ctx.fillRect(0, 0, W, H);
     text('JUMP CLIMB', W / 2, 120, 36, '#fff', 'center', true);
@@ -651,7 +655,8 @@ export function createRenderer(canvas) {
     drawButton(BUTTONS.practice, '練習', !practiced);
     drawButton(BUTTONS.start, 'スタート', practiced);
     drawSmallButton(BUTTONS.opponent, `モード: ${OPPONENTS[opponent].short}  ▶`);
-    if (!practiced) text('はじめての方は「練習」から', W / 2, 598, 14, '#ffd54a', 'center', true);
+    if (opponent <= 1) drawSmallButton(BUTTONS.stage, `ステージ: ${stage ? '赤ブロックあり' : '障害物なし'}  ▶`);
+    if (!practiced) text('はじめての方は「練習」から', W / 2, 178, 14, '#ffd54a', 'center', true);
   }
 
   // 練習メニュー: 見たい説明を選ぶ。後ろでは、基本のデモが動く。
@@ -710,11 +715,14 @@ export function createRenderer(canvas) {
     text(`平均タップ遅れ ${result.avgLateMs}ms`, x, 344, 15, latenessColor(result.avgLateMs), 'center');
     text('(100ms以内ならリズム良好)', x, 364, 12, '#cfd6e6', 'center');
     if (result.canRetry) text('タップでリトライ', x, 420, 20, '#fff', 'center', true);
-    if (result.practice && result.canRetry) drawButton(BUTTONS.toStart, '本番へ', true);
+    if (result.practice && result.canRetry) {
+      drawButton(BUTTONS.toStart, '本番へ', true);
+      drawSmallButton(BUTTONS.toMenu, '練習メニューへ');
+    }
   }
 
   // 1フレーム描く。alpha = 「次のステップまでどれだけ進んだか」(0〜1)で、動きを滑らかにする。
-  function draw({ state, p, alpha, frameDt, result, showZones, showMarkers, showWind, overlay = null, assist = null, other = null, versusHint = false, minimap = false, notice = null, clash = null, camFocus = null }) {
+  function draw({ state, p, alpha, frameDt, result, showZones, showMarkers, showWind, overlay = null, assist = null, other = null, stageHint = null, minimap = false, notice = null, clash = null, camFocus = null }) {
     const py = state.prevY + (state.y - state.prevY) * alpha;
     const px = state.prevX + (state.x - state.prevX) * alpha;
     camY += ((camFocus ?? py) - camY) * (1 - Math.exp(-frameDt * 12)); // カメラはなめらかに追従
@@ -738,7 +746,7 @@ export function createRenderer(canvas) {
     drawRejects();
     drawAssist(assist, state, p, overlay === null);
     if (overlay) {
-      if (overlay.type === 'title') drawTitle(overlay.practiced, overlay.opponent);
+      if (overlay.type === 'title') drawTitle(overlay.practiced, overlay.opponent, overlay.stage);
       else if (overlay.type === 'menu') drawMenu(overlay.practiced);
       else drawTutorial(overlay.lesson, overlay.step);
       return;
@@ -746,7 +754,7 @@ export function createRenderer(canvas) {
     drawHud(state, p, other);
     if (minimap) drawMinimap(state, p, other, py);
     if (notice) text(notice.text, W / 2, H - 22, 16, notice.bad ? '#ff9a9a' : '#ffd54a', 'center', true);
-    if (state.phase === 'ready') drawReady(state, versusHint);
+    if (state.phase === 'ready') drawReady(state, stageHint);
     if (result) drawResult(result);
   }
 

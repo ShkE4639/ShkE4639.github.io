@@ -19,6 +19,7 @@ function formatValue(def, v) {
   if (def.key === 'fallWindowSec' && v === 0) return '無制限';
   if (def.key === 'soundVolume' && v === 0) return 'OFF';
   if (def.key === 'opponent') return OPPONENTS[v].name;
+  if (def.key === 'stage') return v ? '赤ブロックあり' : '障害物なし';
   if (['showZones', 'showTapMarker', 'showWind', 'onlyBelowTap'].includes(def.key)) return v ? 'ON' : 'OFF';
   return `${v}${def.unit}`;
 }

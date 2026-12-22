@@ -951,6 +951,7 @@ console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);
   const { createDemo, demoStep } = await import('../src/demo.js');
   assert.deepEqual(LESSON_KEYS, ['basic', 'timeattack', 'battle']);
   assert.equal(LESSONS.basic.pages.length, 5);
+  assert.equal(LESSONS.timeattack.pages.length, 3);
   const run = (kind) => {
     const d = createDemo(values, kind);
     let n = 0, rode = false;
@@ -962,14 +963,15 @@ console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);
       assert.ok(pg.title && pg.lines.length >= 2 && pg.lines.length <= 4, `${key}/${pg.kind}: 説明は2〜4行`);
       for (const line of pg.lines) assert.ok(line.length <= 20, `${key}/${pg.kind}: 1行が長すぎる: ${line}`);
       const { d, n } = run(pg.kind);
-      assert.ok(d.done && n < 1000, `${key}/${pg.kind}: デモが終わる(${n}ステップ)`);
+      assert.ok(d.done && n < 1100, `${key}/${pg.kind}: デモが終わる(${n}ステップ)`);
     }
   }
   const high = run('high').d;     assert.deepEqual(high.s.taken, [0]);
   const bad = run('bad').d;       assert.deepEqual(bad.s.taken, [0]); assert.ok(bad.s.effects.low > 0);
   const slow = run('slow').d;     assert.deepEqual(slow.s.taken, [0]); assert.ok(slow.copy.effects.low > 0, '相手のジャンプが低くなる');
   assert.ok(slow.copy.y < slow.s.y, '相手が遅れる');
-  const rock = run('rock').d;     assert.ok(rock.copy.bumps >= 1, '相手が岩にぶつかる');
+  const rock = run('rock').d;     assert.ok(rock.copy.bumps >= 3, '相手が岩に3回ぶつかる');
+  assert.equal(rock.copy.crumbleCount, 1, '岩が崩れるところまで見せる');
   const rule = run('rule').d;     assert.deepEqual(rule.s.taken, [0], '効果中は、2つ目を取らない');
   assert.ok(rule.s.y > rule.p.items[1].y, '2つ目のアイテムの高さを通り過ぎた');
   const fixed = run('fixed').d;   assert.ok(fixed.s.bumps >= 2, '赤いブロックにぶつかる'); assert.ok(fixed.s.x > fixed.p.obstacles[0].x + fixed.p.obstacles[0].w, '横へよけて登る');
@@ -978,4 +980,28 @@ console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);
   assert.ok(run('shadow').d.shadow.y > 0, '影が動く');
   assert.ok(run('race').d.rival.s.y > 0, 'ライバルが動く');
   console.log('OK  練習の説明: 全ページのデモが動いて終わる・アイテム/岩/乗る/ぶつかりが説明どおりに起きる');
+}
+
+// 41. タイムアタックの「赤ブロック」ステージ: 赤い固定ブロックだけ(橙・アイテムなし)。ステージごとにベストの鍵が別。バトルは全部
+{
+  const k = (o) => deriveParams({ ...values, ...o });
+  const red = k({ useObstacles: 2 });
+  assert.ok(red.obstacles.length > 0 && red.obstacles.every((o) => o.kind === 'fixed'), '固定ブロックだけ');
+  assert.equal(red.items.length, 0, 'アイテムなし');
+  const all = k({ useObstacles: 1, itemSeed: 2 });
+  assert.ok(all.obstacles.some((o) => o.kind === 'move') && all.items.length > 0);
+  assert.equal(k({ useObstacles: 0 }).obstacles.length, 0);
+  assert.notEqual(gameplayKey({ ...values, stage: 0 }), gameplayKey({ ...values, stage: 1 }), 'ステージごとにベストが別');
+  // 赤ブロックのステージでも、入力ログから同じ結果を再現できる(影に使うため)
+  const taps = [];
+  const s1 = createState();
+  for (let i = 0; i < 1200 && !s1.cleared; i++) {
+    const t = (s1.phase === 'ready' && i === 5) || (s1.falling && s1.fallSteps === 4) ? { x: s1.x - ((i >> 4) % 3 - 1) * 60, y: 285 } : null;
+    taps.push(t); step(s1, red, t);
+  }
+  const s2 = createState();
+  taps.forEach((t) => step(s2, red, t));
+  assert.equal(s2.y, s1.y); assert.equal(s2.x, s1.x); assert.equal(s2.bumps, s1.bumps);
+  assert.ok(s1.bumps > 0, '赤ブロックにぶつかる');
+  console.log('OK  赤ブロックのステージ: 固定ブロックだけ・ベストの鍵が別・再現できる');
 }

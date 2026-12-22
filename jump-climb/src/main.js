@@ -71,7 +71,7 @@ function newRun() {
   // 障害物があるのはバトルだけ(タイムアタック・練習は障害物なし)
   p = deriveParams({
     ...values,
-    useObstacles: mode === 'play' && isBattle(values) ? 1 : 0,
+    useObstacles: mode !== 'play' ? 0 : isBattle(values) ? 1 : values.stage === 1 ? 2 : 0,
     itemSeed: (Date.now() * 2654435761) >>> 0,                      // アイテムの配置(走るたびに変わる)
     stageHeight: practice ? Math.min(values.stageHeight, PRACTICE_HEIGHT) : values.stageHeight,
   });
@@ -281,11 +281,11 @@ function frame(now) {
   if (result) result.canRetry = performance.now() - finishedAt > RETRY_DELAY_MS;
   renderer.draw({
     state: inDemo ? demo.s : state, p: inDemo ? demo.p : p, alpha: acc / STEP, frameDt, result: inDemo ? null : result,
-    overlay: mode === 'title' ? { type: 'title', practiced, opponent: values.opponent }
+    overlay: mode === 'title' ? { type: 'title', practiced, opponent: values.opponent, stage: values.stage }
       : mode === 'menu' ? { type: 'menu', practiced }
       : mode === 'tutorial' ? { type: 'tutorial', lesson, step: tutStep } : null,
     assist: inDemo ? demo.assist : assist,
-    versusHint: !inDemo && isBattle(values),
+    stageHint: inDemo ? null : isBattle(values) ? 'all' : values.stage === 1 ? 'fixed' : null,
     clash: (inDemo ? demo.clash : clash) && performance.now() - (inDemo ? demo.clash : clash).t0 < 450 ? (inDemo ? demo.clash : clash) : null,
     notice: !inDemo && notice && performance.now() < notice.until ? notice : null,
     minimap: !inDemo && mode === 'play' && values.opponent >= 1,   // 相手がいるときだけ
@@ -366,6 +366,11 @@ canvas.addEventListener('pointerdown', (e) => {
   if (mode === 'title') {
     if (hit(BUTTONS.practice)) startMenu();
     else if (hit(BUTTONS.start)) startGame();
+    else if (values.opponent <= 1 && hit(BUTTONS.stage)) {   // タイムアタックのステージを切り替える(障害物なし ⇄ 赤ブロックあり)
+      values.stage = values.stage ? 0 : 1;
+      panel.setValue('stage', values.stage);
+      saveJSON(KEY_PARAMS, values);
+    }
     else if (hit(BUTTONS.opponent)) {            // 相手を順に切り替える(なし→影→ライバル弱→普通→強→なし)
       const next = (values.opponent + 1) % OPPONENTS.length;
       values.opponent = next;
@@ -381,8 +386,9 @@ canvas.addEventListener('pointerdown', (e) => {
   } else if (mode === 'tutorial') {
     if (hit(BUTTONS.next)) nextTutorial();
     else if (hit(BUTTONS.skip)) { if (lesson === 'basic') startPractice(); else startMenu(); }
-  } else if (mode === 'practice' && result && result.canRetry && hit(BUTTONS.toStart)) {
-    startGame();
+  } else if (mode === 'practice' && result && result.canRetry) {
+    if (hit(BUTTONS.toStart)) startGame();
+    else if (hit(BUTTONS.toMenu)) startMenu();
   }
 });
 

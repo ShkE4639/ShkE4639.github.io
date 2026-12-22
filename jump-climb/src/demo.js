@@ -55,7 +55,7 @@ export function createDemo(values, kind) {
   });
   const d = {
     kind, p, s: createState(), assist: createAssist(DEMO_ASSIST[kind] || {}),
-    k: 0, wait: 0, hold: 0, t: 0, stage: 'walk', done: false,
+    k: 0, wait: 0, wait2: 0, hold: 0, t: 0, stage: 'walk', done: false,
     other: null, copy: null, rival: null, shadow: null, queue: [], seenItem: 0, clash: null, lastClash: -999,
   };
   if (!spec) return d;
@@ -139,19 +139,25 @@ function specialStep(d) {
         tap = fallTap(s);
         if (d.t > 640) d.done = true;
         break;
-      default: // high / bad / slow / rock / rule: 落ちはじめに、真上へのタップ
+      case 'rock': // 自分は、アイテムを取るまでだけ跳ぶ。相手が岩にぶつかって、崩すところまで見せる
+        tap = s.itemCount === 0 ? fallTap(s) : null;
+        if (d.copy.crumbleCount >= 1 && ++d.hold > 50) d.done = true;
+        break;
+      default: // high / bad / slow / rule: 落ちはじめに、真上へのタップ
         tap = fallTap(s);
         if (s.jumps >= 5 && ++d.hold > 80) d.done = true;       // 5回跳んで、効果を見せたら終わり
     }
   }
-  if (d.t > 900) d.done = true;                              // 念のため(止まってしまっても、やり直す)
+  if (d.t > 1200) d.done = true;                              // 念のため(止まってしまっても、やり直す)
 
   step(s, p, tap);
 
   if (d.copy) {                                              // 自分と同じタイミングで跳ぶ相手
     let tapR = null;
     if (d.copy.phase === 'ready') tapR = tap ? below(d.copy.x) : null;
-    else if (d.kind === 'rock' && d.copy.bumps > 0) tapR = d.copy.falling && d.copy.fallSteps === 16 ? below(d.copy.x) : null; // 岩にぶつかったら、いったん落ちてから跳ぶ(ヒビが増えるのが見える)
+    else if (d.kind === 'rock' && d.copy.bumps > 0) {         // 岩にぶつかったら、着地してしばらく待ってから、また跳ぶ(ヒビが増えるのが、ゆっくり見える)
+      if (d.copy.onGround) { if (++d.wait2 === 40) tapR = below(d.copy.x); } else d.wait2 = 0;
+    }
     else tapR = fallTap(d.copy);
     if (d.kind === 'clash') step(d.copy, p, null);
     else step(d.copy, p, tapR);
