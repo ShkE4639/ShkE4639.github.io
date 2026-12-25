@@ -287,21 +287,45 @@ export function createRenderer(canvas) {
   }
 
   // アイテムの効果中の見た目(自分も相手も同じ): 高く跳べる=黄色い枠 / すり抜け=半透明
+  // アイテム効果の見た目(体のまわりのオーラ)。
+  //   高く跳べる = 黄色い炎のオーラ(下から上へ炎がゆらぐ) / ジャンプが低い = 赤紫のよどんだオーラ(下へ垂れる)
+  // ヒント: 大きさは AURA.r(体からのはみ出し)・炎の数は AURA.flames、色は各 color を直す。
+  const AURA = { r: 30, flames: 9, high: '255,205,60', low: '200,70,120' };
   function drawEffectLook(s, x, y, alpha, dimPass = true) {
     if (dimPass && isActive(s, 'pass')) {
       ctx.fillStyle = 'rgba(11,15,30,0.45)';
       ctx.fillRect(x - SIZE / 2, y - SIZE, SIZE, SIZE);
     }
-    if (isActive(s, 'low')) {                      // ジャンプが低い: 赤い点線の枠
-      ctx.strokeStyle = '#ff6a6a'; ctx.lineWidth = 3; ctx.setLineDash([5, 4]);
-      ctx.strokeRect(x - SIZE / 2 - 3, y - SIZE - 3, SIZE + 6, SIZE + 6);
-      ctx.setLineDash([]);
-    }
+    const t = s.step || 0, cy = y - 24;
+    const glow = (rgb, a, r) => {                    // やわらかい光の玉
+      const g = ctx.createRadialGradient(x, cy, 4, x, cy, r);
+      g.addColorStop(0, `rgba(${rgb},${a})`); g.addColorStop(1, `rgba(${rgb},0)`);
+      ctx.fillStyle = g; ctx.fillRect(x - r, cy - r, r * 2, r * 2);
+    };
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.globalCompositeOperation = 'lighter';
     if (isActive(s, 'high')) {
-      ctx.strokeStyle = '#ffd54a'; ctx.lineWidth = 3; ctx.globalAlpha = alpha;
-      ctx.strokeRect(x - SIZE / 2 - 3, y - SIZE - 3, SIZE + 6, SIZE + 6);
-      ctx.globalAlpha = 1;
+      glow(AURA.high, 0.75 + 0.12 * Math.sin(t * 0.3), AURA.r + 6);
+      for (let i = 0; i < AURA.flames; i++) {         // 炎: 体のまわりから上へ伸びて消える
+        const ph = ((t * 0.045 + i / AURA.flames) % 1);       // 0→1 で下から上へ
+        const fx = x + (i - (AURA.flames - 1) / 2) * 5 + Math.sin(t * 0.2 + i * 2) * 3;
+        const fy = y - 2 - ph * 60, r = (1 - ph) * 8 + 1.5;
+        ctx.fillStyle = `rgba(255,${Math.round(220 - ph * 110)},60,${(1 - ph) * 0.85})`;
+        ctx.beginPath(); ctx.ellipse(fx, fy, r, r * 1.7, 0, 0, Math.PI * 2); ctx.fill();
+      }
     }
+    if (isActive(s, 'low')) {
+      glow(AURA.low, 0.7 + 0.12 * Math.sin(t * 0.25), AURA.r);
+      for (let i = 0; i < 5; i++) {                   // よどみ: 上から下へ垂れる
+        const ph = ((t * 0.03 + i / 5) % 1);
+        const fx = x + (i - 2) * 7 + Math.sin(t * 0.15 + i) * 2;
+        const fy = y - 46 + ph * 50;
+        ctx.fillStyle = `rgba(${AURA.low},${(1 - ph) * 0.8})`;
+        ctx.beginPath(); ctx.ellipse(fx, fy, 3, 6, 0, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    ctx.restore();
   }
 
   function drawWorld(state, p, py, px, showZones, other, alpha, clash = null) {
