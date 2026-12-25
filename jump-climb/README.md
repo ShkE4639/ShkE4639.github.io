@@ -80,11 +80,11 @@ test/sim.test.mjs sim の自動テスト
   3. `src/characters.js` の `CUSTOM` を書き換えます。
      ```js
      export const CUSTOM = {
-       player: imageSkin({ stand: 'assets/me-stand.png', rise: 'assets/me-rise.png' }, { height: 46 }),
+       player: imageSkin({ stand: 'assets/me-stand.png', rise: 'assets/me-rise.png' }, { height: 60 }),
        rival: null,   // null のままならコードで描いた見た目
      };
      ```
-  4. `height` は表示の高さ(px)です。当たり判定(32px四方)は絵に関係なく同じなので、遊びごこちは変わりません。
+  4. `height` は表示の高さ(px)です。いまの標準は 60 です(当たり判定は32px四方のまま)。当たり判定(32px四方)は絵に関係なく同じなので、遊びごこちは変わりません。
 - アイテム効果の見た目: 「高」は黄色い炎のオーラ、「罠」は赤紫のよどんだオーラです。大きさ・数・色は `src/render.js` の `AURA` で調整できます。
 - 足元の緑・オレンジの光は、「いまタップが有効か」を表しています(緑=有効、オレンジ=無効)。
 
@@ -125,7 +125,7 @@ node test/sim.test.mjs
 | タイムアタックの赤ブロックの位置を変えたい | `src/stage.js` の OBSTACLES(kind が fixed のもの)を直す(ベストは自動で別扱い) |
 | 岩の崩れるまでの回数・消えるまでの長さを変えたい | `src/sim.js` の INTERFERE(hits・lifeSteps) |
 | ぶつかりのはじき方を変えたい | `src/sim.js` の CLASH(vx=横へはじく速さ・hop=上のキャラが跳ねる速さ・cooldown=続けて当たらない間隔) |
-| アイテムの効果の長さ・強さを変えたい | `src/sim.js` の ITEM(durationSteps・highBoost・lowBoost)を直す。置き場所のルール(間隔・出やすさ)は `src/stage.js` の ITEM_RULES |
+| アイテムの効果の長さ・強さを変えたい | `src/sim.js` の ITEM(durationSteps・highBoost・highSide・lowBoost)。highSide は「高」中の横の動きの倍率(下げるほど壁に当たりにくい)を直す。置き場所のルール(間隔・出やすさ)は `src/stage.js` の ITEM_RULES |
 | 動くブロックが難しい・簡単 | `src/stage.js` の period(1往復のステップ数)や w(幅)を直す。直したら STAGE_VERSION を1上げる |
 | ライバルが強すぎる・弱すぎる | 相手の強さを変える / `src/rival.js` の LEVELS の数字を直す |
 | ベストと影を最初に戻したい | 調整パネルの「ベストと影を消す」を2回押す |

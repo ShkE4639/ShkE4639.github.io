@@ -290,13 +290,13 @@ export function createRenderer(canvas) {
   // アイテム効果の見た目(体のまわりのオーラ)。
   //   高く跳べる = 黄色い炎のオーラ(下から上へ炎がゆらぐ) / ジャンプが低い = 赤紫のよどんだオーラ(下へ垂れる)
   // ヒント: 大きさは AURA.r(体からのはみ出し)・炎の数は AURA.flames、色は各 color を直す。
-  const AURA = { r: 30, flames: 9, high: '255,205,60', low: '200,70,120' };
+  const AURA = { r: 38, flames: 9, high: '255,205,60', low: '200,70,120' };
   function drawEffectLook(s, x, y, alpha, dimPass = true) {
     if (dimPass && isActive(s, 'pass')) {
       ctx.fillStyle = 'rgba(11,15,30,0.45)';
       ctx.fillRect(x - SIZE / 2, y - SIZE, SIZE, SIZE);
     }
-    const t = s.step || 0, cy = y - 24;
+    const t = s.step || 0, cy = y - 30;
     const glow = (rgb, a, r) => {                    // やわらかい光の玉
       const g = ctx.createRadialGradient(x, cy, 4, x, cy, r);
       g.addColorStop(0, `rgba(${rgb},${a})`); g.addColorStop(1, `rgba(${rgb},0)`);
@@ -310,7 +310,7 @@ export function createRenderer(canvas) {
       for (let i = 0; i < AURA.flames; i++) {         // 炎: 体のまわりから上へ伸びて消える
         const ph = ((t * 0.045 + i / AURA.flames) % 1);       // 0→1 で下から上へ
         const fx = x + (i - (AURA.flames - 1) / 2) * 5 + Math.sin(t * 0.2 + i * 2) * 3;
-        const fy = y - 2 - ph * 60, r = (1 - ph) * 8 + 1.5;
+        const fy = y - 2 - ph * 76, r = (1 - ph) * 10 + 2;
         ctx.fillStyle = `rgba(255,${Math.round(220 - ph * 110)},60,${(1 - ph) * 0.85})`;
         ctx.beginPath(); ctx.ellipse(fx, fy, r, r * 1.7, 0, 0, Math.PI * 2); ctx.fill();
       }
@@ -320,9 +320,9 @@ export function createRenderer(canvas) {
       for (let i = 0; i < 5; i++) {                   // よどみ: 上から下へ垂れる
         const ph = ((t * 0.03 + i / 5) % 1);
         const fx = x + (i - 2) * 7 + Math.sin(t * 0.15 + i) * 2;
-        const fy = y - 46 + ph * 50;
+        const fy = y - 60 + ph * 64;
         ctx.fillStyle = `rgba(${AURA.low},${(1 - ph) * 0.8})`;
-        ctx.beginPath(); ctx.ellipse(fx, fy, 3, 6, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(fx, fy, 3.5, 7.5, 0, 0, Math.PI * 2); ctx.fill();
       }
     }
     ctx.restore();
@@ -396,7 +396,7 @@ export function createRenderer(canvas) {
     const valid = state.onGround || (state.falling && state.fallSteps <= p.windowSteps);
     // 足元の光(緑=いまタップ有効 / 橙=無効)
     ctx.fillStyle = valid ? 'rgba(110,231,160,0.6)' : 'rgba(242,166,90,0.55)';
-    ctx.beginPath(); ctx.ellipse(px, sy(py) + 1, 18, 5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(px, sy(py) + 1, 22, 6, 0, 0, Math.PI * 2); ctx.fill();
     if (isActive(state, 'pass')) ctx.globalAlpha = 0.55;     // すり抜け中は半透明
     getSkin('player').draw(ctx, { x: px, y: sy(py), pose: poseOf(state, performance.now()), tilt: tiltOf(state, p), look: looks.me });
     ctx.globalAlpha = 1;

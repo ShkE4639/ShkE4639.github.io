@@ -12,11 +12,11 @@
 export const DESIGN_OF = { player: 'traveler', rival: 'ninja' };
 export const LOOK_NAMES = ['男の子', '女の子', '動物耳'];
 
-// 自分の絵を使うとき: imageSkin({ stand: 'assets/me-stand.png', rise: ..., fall: ..., land: ... }, { height: 46 })
+// 自分の絵を使うとき: imageSkin({ stand: 'assets/me-stand.png', rise: ..., fall: ..., land: ... }, { height: 60 })
 // 使わないスキンは null のまま。(画像の向きは、右向き・正面のどちらでもよい。傾きは、コード側でつける)
 export const CUSTOM = {
-  player: null,   // 例: imageSkin({ stand: 'assets/me-stand.png' }, { height: 46 }),
-  rival: null,    // 例: imageSkin({ stand: 'assets/rival-stand.png' }, { height: 46 }),
+  player: null,   // 例: imageSkin({ stand: 'assets/me-stand.png' }, { height: 60 }),
+  rival: null,    // 例: imageSkin({ stand: 'assets/rival-stand.png' }, { height: 60 }),
 };
 
 const SK='#f6d2b0', SKS='#e3b08a', LINE='#2b2230';
@@ -222,7 +222,7 @@ export function imageSkin(urls, opt = {}) {
     draw(c, { x, y, pose, tilt }) {
       const im = imgs[pose]?.complete && imgs[pose].naturalWidth ? imgs[pose] : imgs.stand;
       if (!im || !im.complete || !im.naturalWidth) return;
-      const h = opt.height || 46, w = h * im.naturalWidth / im.naturalHeight;
+      const h = opt.height || 60, w = h * im.naturalWidth / im.naturalHeight;
       c.save(); c.translate(x, y); c.rotate(tilt);
       if (opt.outline) { c.shadowColor = '#fff'; c.shadowBlur = 3; }
       c.drawImage(im, -w / 2, -h, w, h);
@@ -236,7 +236,7 @@ const procedural = (design) => ({
   draw(c, { x, y, pose, tilt, look, outline }) {
     c.save();
     if (outline) { c.shadowColor = 'rgba(255,255,255,0.85)'; c.shadowBlur = 2.5; }
-    drawChar(c, { x, y, k: 0.72, d: DESIGN_NO[design], v: look, pose, tilt });
+    drawChar(c, { x, y, k: 0.94, d: DESIGN_NO[design], v: look, pose, tilt });
     c.restore();
   },
 });

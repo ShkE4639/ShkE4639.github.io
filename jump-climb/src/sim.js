@@ -133,8 +133,8 @@ export function knock(s, p, dir, upper) {
   if (upper && !s.onGround && s.vy < CLASH.hop) s.vy = CLASH.hop;
 }
 
-// アイテム。durationSteps=効果の長さ(ステップ。60=1秒) highBoost/lowBoost=ジャンプの初速の倍率(高さは約その2乗) radius=取れる範囲(px)
-export const ITEM = { durationSteps: 480, highBoost: 1.25, lowBoost: 0.8, radius: 18 };
+// アイテム。highSide=「高く跳べる」中の横速度の倍率(高く跳ぶと空中が長くなり、横に進みすぎて壁に当たるため、下げて釣り合わせる。0.8≒1/1.25で、1回の横移動が普段と同じ) durationSteps=効果の長さ(ステップ。60=1秒) highBoost/lowBoost=ジャンプの初速の倍率(高さは約その2乗) radius=取れる範囲(px)
+export const ITEM = { durationSteps: 480, highBoost: 1.25, highSide: 0.8, lowBoost: 0.8, radius: 18 };
 export const isActive = (s, kind) => s.effects[kind] > s.step;
 
 // アイテムを取る判定(キャラの四角と、アイテムの円が重なったら取る)
@@ -185,7 +185,7 @@ function doJump(s, p, tapX, tapY) {
   s.lastJumpY = s.y;
   s.lastTilt = tilt;
   s.vy = p.v0 * (1 - p.sideLoss * n) * (isActive(s, 'high') ? ITEM.highBoost : 1) * (isActive(s, 'low') ? ITEM.lowBoost : 1); // 「高く跳べる」で初速アップ、「低い」(相手のアイテム・罠)でダウン       // 斜めほど低くなる
-  s.vx = tilt === 0 ? 0 : -tilt * p.sideSpeed; // タップと反対向きへ。斜めほど横に速い(真下なら 0)
+  s.vx = tilt === 0 ? 0 : -tilt * p.sideSpeed * (isActive(s, 'high') ? ITEM.highSide : 1); // タップと反対向きへ。斜めほど横に速い(真下なら 0)
   s.onGround = false;
   s.ride = null;                            // ブロックの上から跳んだら、ブロックを離れる
   s.falling = false;

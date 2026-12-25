@@ -739,6 +739,21 @@ const values = { ...defaultValues(), useObstacles: 0 };
   console.log('OK  キャラの見た目: スキンが描ける・姿の切り替え・傾き・見た目はベストに影響しない');
 }
 
+// 34: 「高く跳べる」中は、1回の跳びの横移動が普段と同じくらい(壁に当たりすぎない)
+{
+  const p = deriveParams({ ...defaultValues(), useObstacles: 0 });
+  const dist = (high) => {
+    const s = createState(); s.phase = 'play'; s.onGround = true; s.x = 180; s.y = 0;
+    if (high) s.effects.high = 99999;
+    step(s, p, { x: 180 + 80, y: 285 }); const x0 = s.x;
+    for (let i = 0; i < 300 && !s.onGround; i++) step(s, p, null);
+    return Math.abs(s.x - x0);
+  };
+  const a = dist(false), b = dist(true);
+  assert.ok(a > 20, '普段は横に動く'); assert.ok(b < a * 1.1 && b > a * 0.8, `高中の横移動が普段に近い(${a.toFixed(0)} vs ${b.toFixed(0)})`);
+  console.log('OK  高く跳べる中: 横移動が増えすぎない');
+}
+
 console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);
 
 // 31. 動くブロックに乗れる: 落下中に上から着地 → ブロックと一緒に動く → タップで跳んで離れる。固定ブロックは落下中も通り抜ける
