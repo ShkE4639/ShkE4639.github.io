@@ -290,6 +290,7 @@ function frame(now) {
     notice: !inDemo && notice && performance.now() < notice.until ? notice : null,
     minimap: !inDemo && mode === 'play' && values.opponent >= 1,   // 相手がいるときだけ
     // 相手がいる説明では、自分と相手の真ん中あたりを映す(相手が下の説明の裏に隠れないように)
+    looks: { me: values.myLook, rival: values.rivalLook },
     camFocus: inDemo && demo.other ? demo.s.y - Math.max(-90, Math.min(90, (demo.s.y - demo.other.s.y) / 2)) : null,
     other: inDemo ? demo.other : (other && other.run.active ? { s: other.run.s, kind: other.kind } : null),
     showZones: values.showZones === 1,

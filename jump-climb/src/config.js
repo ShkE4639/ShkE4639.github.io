@@ -127,6 +127,18 @@ export const PARAM_DEFS = [
     down: '(小さく)0にすると、まっすぐ登れる。',
   },
   {
+    key: 'myLook', label: 'じぶんの見た目', unit: '',
+    min: 0, max: 2, step: 1, def: 0,
+    about: '自分のキャラの見た目。0=男の子、1=女の子、2=動物耳。(見た目だけ。遊び方には関係しない)デザインそのものや、自分の絵への変え方は、README の「キャラの絵を変える」を参照。',
+    up: '(大きく)動物耳。', down: '(小さく)男の子。',
+  },
+  {
+    key: 'rivalLook', label: '相手の見た目', unit: '',
+    min: 0, max: 2, step: 1, def: 0,
+    about: '相手(ライバル)のキャラの見た目。0=男の子、1=女の子、2=動物耳。(見た目だけ。遊び方には関係しない)影は、自分のキャラが半透明で出る。',
+    up: '(大きく)動物耳。', down: '(小さく)男の子。',
+  },
+  {
     key: 'soundVolume', label: '効果音の音量', unit: '%',
     min: 0, max: 100, step: 10, def: 60,
     about: 'ジャンプ・着地・ブロックにぶつかる・ゴールなどの効果音の大きさ。0で無音。(練習と本番で鳴る。タイトルのデモは無音)',
@@ -150,7 +162,7 @@ export function defaultValues() {
 
 // 保存データの範囲チェック(壊れた値や古い保存データを防ぐ)
 // 見た目だけの項目。ゲームの結果(タイム・動き)には関係しない。
-export const DISPLAY_KEYS = ['showZones', 'showTapMarker', 'showWind', 'opponent', 'soundVolume'];
+export const DISPLAY_KEYS = ['showZones', 'showTapMarker', 'showWind', 'opponent', 'soundVolume', 'myLook', 'rivalLook'];
 
 // モードの選択肢(opponent の値 0〜5 と対応)。short はタイトル画面のボタン用。
 //   0〜1 = タイムアタック(障害物なし。ベストを記録)、2〜5 = バトル(障害物あり。ベストは記録しない)

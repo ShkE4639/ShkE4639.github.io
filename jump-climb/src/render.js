@@ -5,6 +5,7 @@ import { WORLD, STEP } from './config.js';
 import { elapsedSeconds, isActive, INTERFERE } from './sim.js';
 import { blockX } from './stage.js';
 import { LESSONS } from './lessons.js';
+import { getSkin, poseOf, tiltOf } from './characters.js';
 import { OPPONENTS } from './config.js';
 
 const W = WORLD.width;
@@ -251,6 +252,8 @@ export function createRenderer(canvas) {
     shadow: { label: '影',       fill: 'rgba(190,210,255,0.32)', line: 'rgba(190,210,255,0.75)', text: 'rgba(190,210,255,0.9)' },
     rival:  { label: 'ライバル', fill: 'rgba(255,150,190,0.34)', line: 'rgba(255,150,190,0.85)', text: 'rgba(255,170,200,0.95)' },
   };
+  let curP = null;   // いま描いているステージの設定(体の傾きに使う)
+  let looks = { me: 0, rival: 0 }; // 男の子・女の子・動物耳の選択(見た目だけ)
   function drawOther(o, alpha) {
     const sh = o.s;
     const st = OTHER_STYLE[o.kind];
@@ -265,13 +268,21 @@ export function createRenderer(canvas) {
       text(`▲ ${st.label} ${Math.round(hy - camY)}px 上`, W / 2, 24, 13, st.text, 'center', true);
       return;
     }
-    ctx.fillStyle = st.fill;
-    ctx.fillRect(hx - SIZE / 2, y - SIZE, SIZE, SIZE);
-    ctx.strokeStyle = st.line;
-    ctx.lineWidth = 2;
-    ctx.setLineDash([4, 3]);
-    ctx.strokeRect(hx - SIZE / 2 + 1, y - SIZE + 1, SIZE - 2, SIZE - 2);
-    ctx.setLineDash([]);
+    // 影 = 自分のキャラが半透明(青い点線の枠つき) / ライバル = 相手のキャラ(白いふち)
+    const now = performance.now();
+    const isShadow = o.kind === 'shadow';
+    ctx.globalAlpha = isShadow ? 0.42 : 0.92;
+    getSkin(isShadow ? 'player' : 'rival').draw(ctx, {
+      x: hx, y, pose: poseOf(sh, now), tilt: tiltOf(sh, curP), look: isShadow ? looks.me : looks.rival, outline: !isShadow,
+    });
+    ctx.globalAlpha = 1;
+    if (isShadow) {
+      ctx.strokeStyle = st.line;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 3]);
+      ctx.strokeRect(hx - SIZE / 2 + 1, y - SIZE + 1, SIZE - 2, SIZE - 2);
+      ctx.setLineDash([]);
+    }
     drawEffectLook(sh, hx, y, 1);
   }
 
@@ -359,9 +370,11 @@ export function createRenderer(canvas) {
 
     // キャラ(緑=タップ有効 / 橙=無効)
     const valid = state.onGround || (state.falling && state.fallSteps <= p.windowSteps);
-    ctx.fillStyle = valid ? COLOR.valid : COLOR.invalid;
+    // 足元の光(緑=いまタップ有効 / 橙=無効)
+    ctx.fillStyle = valid ? 'rgba(110,231,160,0.6)' : 'rgba(242,166,90,0.55)';
+    ctx.beginPath(); ctx.ellipse(px, sy(py) + 1, 18, 5, 0, 0, Math.PI * 2); ctx.fill();
     if (isActive(state, 'pass')) ctx.globalAlpha = 0.55;     // すり抜け中は半透明
-    ctx.fillRect(px - SIZE / 2, sy(py) - SIZE, SIZE, SIZE);
+    getSkin('player').draw(ctx, { x: px, y: sy(py), pose: poseOf(state, performance.now()), tilt: tiltOf(state, p), look: looks.me });
     ctx.globalAlpha = 1;
     drawEffectLook(state, px, sy(py), 1, false);                  // 高く跳べる=黄色い枠 / ジャンプが低い=赤い点線の枠
 
@@ -722,7 +735,9 @@ export function createRenderer(canvas) {
   }
 
   // 1フレーム描く。alpha = 「次のステップまでどれだけ進んだか」(0〜1)で、動きを滑らかにする。
-  function draw({ state, p, alpha, frameDt, result, showZones, showMarkers, showWind, overlay = null, assist = null, other = null, stageHint = null, minimap = false, notice = null, clash = null, camFocus = null }) {
+  function draw({ state, p, alpha, frameDt, result, showZones, showMarkers, showWind, overlay = null, assist = null, other = null, stageHint = null, minimap = false, notice = null, clash = null, camFocus = null, looks: looksIn = { me: 0, rival: 0 } }) {
+    looks = looksIn;
+    curP = p;
     const py = state.prevY + (state.y - state.prevY) * alpha;
     const px = state.prevX + (state.x - state.prevX) * alpha;
     camY += ((camFocus ?? py) - camY) * (1 - Math.exp(-frameDt * 12)); // カメラはなめらかに追従

@@ -61,6 +61,7 @@ src/
   audio.js        効果音(ファイルを使わず、その場で合成。音の数字はここ)
   sfxevents.js    「いま音を鳴らすべきこと」を、状態の変化から拾う
   shadow.js       ベストの入力ログを流し直して、影を動かす
+  characters.js   キャラクターの見た目(自分=旅人・相手=忍者。自分の絵への差し替え口もここ)
   rival.js        ライバル(自動で走る相手)。強さの数字はここ
   render.js       描画
   panel.js        調整パネル
@@ -68,6 +69,23 @@ src/
   main.js         全体をつなぐ。固定タイムステップのループ
 test/sim.test.mjs sim の自動テスト
 ```
+
+## キャラの絵を変える
+
+- 今の見た目: 自分=旅人、ライバル=忍者(コードで描いています)。「男の子 / 女の子 / 動物耳」は、右上の「調整」の「じぶんの見た目」「相手の見た目」で切り替えられます。
+- 別のデザインにする: `src/characters.js` の `DESIGN_OF` を、`'explorer'` `'traveler'` `'engineer'` `'ninja'` のどれかに書き換えます。
+- 自分のイラストにする:
+  1. 画像(PNG・背景透明)を `assets/` フォルダに置きます。`stand`(立ち)だけでも動きます。`rise`(上昇) `fall`(落下) `land`(着地) があれば、姿に合わせて切り替わります。
+  2. 足元が画像の下の中央に来るように作ります。
+  3. `src/characters.js` の `CUSTOM` を書き換えます。
+     ```js
+     export const CUSTOM = {
+       player: imageSkin({ stand: 'assets/me-stand.png', rise: 'assets/me-rise.png' }, { height: 46 }),
+       rival: null,   // null のままならコードで描いた見た目
+     };
+     ```
+  4. `height` は表示の高さ(px)です。当たり判定(32px四方)は絵に関係なく同じなので、遊びごこちは変わりません。
+- 足元の緑・オレンジの光は、「いまタップが有効か」を表しています(緑=有効、オレンジ=無効)。
 
 ## ローカルで動かす
 

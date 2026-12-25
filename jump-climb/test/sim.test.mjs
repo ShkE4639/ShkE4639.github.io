@@ -9,6 +9,7 @@ import { createAssist, updateAssist, ASSIST, MSG_LAND } from '../src/assist.js';
 import { createDemo, demoStep, TUTORIAL } from '../src/demo.js';
 import { createShadow, stepShadow } from '../src/shadow.js';
 import { createWatcher, collectEvents } from '../src/sfxevents.js';
+import { getSkin, poseOf, tiltOf, CUSTOM, DESIGN_OF, LOOK_NAMES } from '../src/characters.js';
 import { createRival, stepRival, compareRun, createBot, botTap, LEVELS } from '../src/rival.js';
 
 const TAP = { x: 180, y: 400 }; // キャラの真下(キャラの初期位置は x=180)
@@ -708,6 +709,35 @@ const values = { ...defaultValues(), useObstacles: 0 };
   console.log('OK  ライバル: 動くブロックあり・妨害を受け続けても全強さでゴール');
 }
 
+
+// 33: キャラの見た目(スキン)
+{
+  assert.equal(DESIGN_OF.player, 'traveler'); assert.equal(DESIGN_OF.rival, 'ninja');
+  assert.equal(CUSTOM.player, null); assert.equal(CUSTOM.rival, null);
+  for (const who of ['player', 'rival']) {
+    const sk = getSkin(who);
+    assert.equal(typeof sk.draw, 'function');
+    // 描画が最後まで動く(キャンバスの代わりに、何を呼ばれても受け流す物を渡す)
+    const ctx = new Proxy(function () {}, { get: (_, k) => (k === 'canvas' ? {} : ctx), set: () => true, apply: () => ctx });
+    for (const pose of ['stand', 'rise', 'fall', 'land']) for (let v = 0; v < 3; v++) sk.draw(ctx, { x: 0, y: 0, pose, tilt: 0.1, look: v, outline: who === 'rival' });
+  }
+  const g = { onGround: true, vy: 0, vx: 0 };
+  assert.equal(poseOf(g, 0), 'stand');
+  assert.equal(poseOf({ onGround: false, vy: 300, vx: 0 }, 0), 'rise');
+  assert.equal(poseOf({ onGround: false, vy: -300, vx: 0 }, 0), 'fall');
+  const m = { onGround: false, vy: -100, vx: 0 }; poseOf(m, 0);
+  m.onGround = true; assert.equal(poseOf(m, 10), 'land'); assert.equal(poseOf(m, 1000), 'stand');
+  const p = deriveParams(defaultValues());
+  assert.equal(tiltOf({ onGround: true, vx: 999 }, p), 0);
+  assert.ok(Math.abs(tiltOf({ onGround: false, vx: 9999 }, p)) <= 0.28 + 1e-9);
+  assert.equal(LOOK_NAMES.length, 3);
+  for (const key of ['myLook', 'rivalLook']) {
+    assert.ok(PARAM_DEFS.find((d) => d.key === key), key + ' が調整項目にある');
+    assert.ok(DISPLAY_KEYS.includes(key));
+    assert.equal(gameplayKey({ ...defaultValues(), [key]: 0 }), gameplayKey({ ...defaultValues(), [key]: 2 }), '見た目はベストの鍵に影響しない');
+  }
+  console.log('OK  キャラの見た目: スキンが描ける・姿の切り替え・傾き・見た目はベストに影響しない');
+}
 
 console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);
 
