@@ -173,14 +173,14 @@ function canJump(s, p) {
 }
 
 // ジャンプする。tapX は「そのタップの横位置」。キャラとのずれで斜めの強さが決まる。
-function doJump(s, p, tapX, tapY) {
+function doJump(s, p, tapX, tapY, tiltIn) {
   if (!s.onGround) {
     s.lastLateness = s.fallSteps * STEP;
     s.latenessSum += s.lastLateness;
     s.latenessCount++;
     if (s.lastJumpY !== null) s.lastGain = s.y - s.lastJumpY;
   }
-  const tilt = tiltFromDx(tapX - s.x, p, s.x);
+  const tilt = tiltIn ?? tiltFromDx(tapX - s.x, p, s.x);
   const n = tilt < 0 ? -tilt : tilt;
   s.lastJumpY = s.y;
   s.lastTilt = tilt;
@@ -313,7 +313,7 @@ export function step(s, p, tap) {
     if (canJump(s, p)) {
       doJump(s, p, tap.x, tap.y);
     } else if (!s.onGround && !s.falling) {
-      s.pending = { age: 0, x: tap.x, y: tap.y }; // 上昇中のタップは先行入力として預かる
+      s.pending = { age: 0, x: tap.x, y: tap.y, tilt: tiltFromDx(tap.x - s.x, p, s.x) }; // 上昇中のタップは先行入力として預かる
     }
   }
 
@@ -344,7 +344,7 @@ export function step(s, p, tap) {
     if (!s.falling && s.vy <= EPS) {
       s.falling = true;
       s.fallSteps = 0;
-      if (s.pending && s.pending.age <= p.bufferSteps) doJump(s, p, s.pending.x, s.pending.y); // 先行入力を実行
+      if (s.pending && s.pending.age <= p.bufferSteps) doJump(s, p, s.pending.x, s.pending.y, s.pending.tilt); // 先行入力を実行(向きは、押した瞬間のキャラとの位置関係で決める)
       s.pending = null;
     }
 

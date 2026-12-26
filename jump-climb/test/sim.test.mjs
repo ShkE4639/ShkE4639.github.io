@@ -754,6 +754,17 @@ const values = { ...defaultValues(), useObstacles: 0 };
   console.log('OK  高く跳べる中: 横移動が増えすぎない');
 }
 
+// 35: 先行入力の向きは、押した瞬間のキャラとの位置関係で決まる(待っている間に動いても逆にならない)
+{
+  const p = deriveParams({ ...defaultValues(), useObstacles: 0 });
+  const s = createState(); s.phase = 'running'; s.onGround = false; s.falling = false; s.vy = 120; s.x = 180; s.vx = 220; s.y = 300;
+  step(s, p, { x: 180 + 60, y: 285 });            // キャラの右(+60)を押す → 左へ跳ぶはず
+  assert.ok(s.pending && s.pending.tilt > 0);
+  for (let i = 0; i < 10 && !s.jumpEvent; i++) step(s, p, null);
+  assert.ok(s.vx <= 0, `右を押したら左へ(vx=${s.vx})`);
+  console.log('OK  先行入力: 押した瞬間の位置関係で向きが決まる');
+}
+
 console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);
 
 // 31. 動くブロックに乗れる: 落下中に上から着地 → ブロックと一緒に動く → タップで跳んで離れる。固定ブロックは落下中も通り抜ける
