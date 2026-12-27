@@ -78,6 +78,12 @@ function aim(bot, s, p) {
   let x = s.x;
   const dodge = dodgeExtra(bot, s, p);             // 妨害ブロックは、見落とさない
   if (dodge !== null) return { x: dodge, y };
+  for (const h of s.shurikens) {                   // 降ってくる手裏剣は、たまに見落とす(強さで変わる)
+    if (h.y === null || h.y < s.y || h.y > s.y + 280) continue;
+    if (Math.abs(h.x - s.x) > half + lv.margin + 12) continue;
+    if (rnd() < lv.blunder * 3) continue;
+    return { x: h.x >= s.x ? WORLD.width : 0, y };   // 手裏剣と反対へ跳ぶ(右にあるなら左へ=右側を押す)
+  }
   const o = p.obstacles.find((q) => q.kind !== 'move' && q.y + q.h > s.y);
   if (o && rnd() >= lv.blunder) {
     const fromLeft = o.x <= p.lineL + 1e-9;        // 左の壁から張り出している = 右側が空き

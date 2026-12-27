@@ -58,6 +58,7 @@ let lastClash = -999;  // 最後にぶつかったステップ
 let notice = null; // 画面に出す一言 { text, until }
 let seenItem = { me: 0, rival: 0 }; // 取ったアイテムの数(増えたら、相手に渡す・知らせる)
 let seenOrb = { me: 0, rival: 0 };    // 取った玉の数
+let seenHit = { me: 0, rival: 0 };
 let seenSkill = { me: 0, rival: 0 };  // 出した必殺技の数
 let other = null; // 同時に走る相手 { kind: 'shadow' | 'rival', run }(本番だけ。なしなら null)
 // ベスト・影の保存先の目印(ゲームの結果に関係する設定 + ステージの版)
@@ -90,6 +91,7 @@ function newRun() {
   seenItem = { me: 0, rival: 0 };
   seenOrb = { me: 0, rival: 0 };
   seenSkill = { me: 0, rival: 0 };
+  seenHit = { me: 0, rival: 0 };
   input.clear();
   renderer.snapCamera(0);
 }
@@ -184,6 +186,12 @@ function relayOrbs() {
   for (const [who, from, to] of pairs) {
     const o = from.orbEvent;
     if (o && o.n !== seenOrb[who]) { seenOrb[who] = o.n; if (who === 'me') audio.play({ name: 'item' }); }
+    const hit = from.hitEvent;                                 // from が手裏剣に当たった
+    if (hit && hit.n !== seenHit[who]) {
+      seenHit[who] = hit.n;
+      notice = { text: who === 'me' ? '手裏剣に当たった!' : 'ライバルに手裏剣が命中!', until: performance.now() + 1500, bad: who === 'me' };
+      audio.play({ name: 'hit' });
+    }
     const ev = from.skillEvent;
     if (!ev || ev.n === seenSkill[who]) continue;
     seenSkill[who] = ev.n;

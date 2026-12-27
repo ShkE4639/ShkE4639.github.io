@@ -121,6 +121,10 @@ export function createState() {
     gap: 0,              // 相手との差(相手の高さ − 自分の高さ。正なら自分が遅れている)。main.js が毎ステップ入れる
     skillCount: 0,       // 必殺技を出した回数
     skillEvent: null,    // 直前に出した必殺技 { n, power, steps }(相手へ渡す・演出用)
+    shurikens: [],       // 降っている手裏剣 { x, y(予告のあいだは null), spawn }
+    hitCool: 0,          // このステップまでは、手裏剣に当たらない
+    hitCount: 0,         // 手裏剣に当たった回数
+    hitEvent: null,      // 直前に当たったときの { n }(音・演出用)
     skill: null,         // 自分が受けている必殺技 { kind, until, power }(until のステップまで)
     ride: null,          // 乗っている動くブロック(なければ null)。乗っている間は onGround=true として扱う
     maxY: 0,
@@ -174,6 +178,55 @@ export function windNow(s) {
   let dir = dirOf(phase);
   if (phase > 0 && frac < WIND.ramp) dir = dirOf(phase - 1) + (dirOf(phase) - dirOf(phase - 1)) * (frac / WIND.ramp);  // ゆっくり向きが変わる
   return dir * WIND.speed * k.power;
+}
+// 手裏剣(忍者の必殺技)。受けた側の頭の上から、手裏剣が降ってくる。使った側には当たらない。
+//   interval=何ステップごとに降らせるか(power が大きいほど密) warn=降りはじめる前の予告のステップ数(画面の上に印が出る)
+//   speed=落ちる速さ(px/秒) spawnUp=降りはじめの高さ(自分の足元からの px) r=手裏剣の大きさ(半径 px)
+//   fall=当たったときに下へはじかれる速さ(px/秒。上昇中は止まって落ちる) cool=当たったあと、続けて当たらない時間(ステップ)
+//   aimed=1回に降る数のうち、プレイヤーの近くを狙うもの(残りは、ばらばらの場所)
+export const SHURIKEN = { interval: 42, warn: 30, speed: 260, spawnUp: 330, r: 10, fall: 260, cool: 60, volley: 2, aimedSpread: 50 };
+// 小さな決まった乱数(a, b から 0〜1)。sim は乱数を使わない決まりなので、同じ入力から同じ値が出る式にしている
+function hash01(a, b) {
+  let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x7f4a7c15, 0xc2b2ae35);
+  h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 12;
+  return (h >>> 0) / 4294967296;
+}
+function stepShurikens(s, p) {
+  const k = s.skill;
+  const on = skillActive(s, 'shuriken');
+  if (on) {
+    const t = s.step - k.start - 1;                          // 受けた次のステップが 0
+    if (t >= 0 && t % SHURIKEN.interval === 0) {                       // 予告つきで、まとめて降らせる
+      const n = Math.floor(t / SHURIKEN.interval);
+      const count = Math.max(1, Math.round(SHURIKEN.volley * k.power));
+      for (let i = 0; i < count; i++) {
+        const r = hash01(k.start + n * 7, i + 1);
+        const x = i === 0
+          ? s.x + (r * 2 - 1) * SHURIKEN.aimedSpread          // 1つ目: いまの位置のまわり(よけさせる)
+          : p.xMin + r * (p.xMax - p.xMin);                    // 残り: ばらばら
+        s.shurikens.push({ x: Math.min(p.xMax, Math.max(p.xMin, x)), y: null, spawn: s.step + SHURIKEN.warn });
+      }
+    }
+  }
+  const half = WORLD.playerSize / 2;
+  for (let i = s.shurikens.length - 1; i >= 0; i--) {
+    const h = s.shurikens[i];
+    if (h.y === null) {
+      if (s.step < h.spawn) continue;
+      h.y = s.y + SHURIKEN.spawnUp;                          // 予告が終わったら、頭の上から降りはじめる
+    } else {
+      h.y -= SHURIKEN.speed * STEP;
+    }
+    if (h.y < s.y - 260) { s.shurikens.splice(i, 1); continue; }
+    if (s.onGround || s.step < s.hitCool) continue;           // 地面にいるとき・当たった直後は、当たらない
+    if (Math.abs(h.x - s.x) < half + SHURIKEN.r && Math.abs(h.y - (s.y + half)) < half + SHURIKEN.r) {
+      s.shurikens.splice(i, 1);
+      s.hitCool = s.step + SHURIKEN.cool;
+      s.hitCount++;
+      s.hitEvent = { n: s.hitCount };
+      if (s.vy > -SHURIKEN.fall) s.vy = -SHURIKEN.fall;      // 上昇は止まって、落ちる
+    }
+  }
 }
 export const ITEM = { durationSteps: 480, highBoost: 1.25, highSide: 0.8, lowBoost: 0.8, radius: 18 };
 export const isActive = (s, kind) => s.effects[kind] > s.step;
@@ -429,6 +482,7 @@ export function step(s, p, tap) {
 
   if (p.items.length) pickItems(s, p);
   if (p.orbs.length) pickOrbs(s, p);
+  if (s.shurikens.length || skillActive(s, 'shuriken')) stepShurikens(s, p);
 
   // 3. ゴール判定
   if (s.y > s.maxY) s.maxY = s.y;

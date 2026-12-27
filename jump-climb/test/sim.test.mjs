@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { STEP, WORLD, PARAM_DEFS, OPPONENTS, defaultValues, sanitizeValues, gameplayKey, DISPLAY_KEYS } from '../src/config.js';
-import { deriveParams, tiltFromDx, createState, step, runLog, elapsedSeconds, addInterference, INTERFERE, ITEM, isActive, sendItem, clashing, knock, CLASH, ORB, skillPower, skillActive, sendSkill, windNow, WIND } from '../src/sim.js';
+import { deriveParams, tiltFromDx, createState, step, runLog, elapsedSeconds, addInterference, INTERFERE, ITEM, isActive, sendItem, clashing, knock, CLASH, ORB, skillPower, skillActive, sendSkill, windNow, WIND, SHURIKEN } from '../src/sim.js';
 import { OBSTACLES, buildObstacles, blockX } from '../src/stage.js';
 import { createAssist, updateAssist, ASSIST, MSG_LAND } from '../src/assist.js';
 import { createDemo, demoStep, TUTORIAL } from '../src/demo.js';
@@ -830,6 +830,39 @@ const values = { ...defaultValues(), useObstacles: 0 };
   for (const q of [w0, w1]) { step(q, p, { x: p.xMax + 60, y: 285 }); const x0 = q.x; for (let i = 0; i < 400 && !q.onGround; i++) step(q, p, null); q.moved = x0 - q.x; }
   assert.ok(w1.moved < w0.moved, `壁際でも風が効く(${w0.moved.toFixed(0)} → ${w1.moved.toFixed(0)})`);
   console.log('OK  強風: 向きの入れ替わり・流される・壁際でも効く・上昇が弱い');
+}
+
+// 38: 手裏剣(忍者の必殺技)
+{
+  const p = deriveParams({ ...defaultValues(), useObstacles: 0 });
+  const mk = (power = 1) => { const s = createState(); s.phase = 'running'; sendSkill('shuriken', s, { n: 1, power, steps: 300 }); return s; };
+  const air = (s, y = 300) => { s.onGround = false; s.falling = false; s.vy = 200; s.y = y; s.x = 180; };
+  // 予告のあと、頭の上から降る(予告のあいだは当たらない)
+  const s = mk(); air(s); s.vy = 0; s.falling = true;
+  step(s, p, null);
+  assert.ok(s.shurikens.length >= 1 && s.shurikens.every((h) => h.y === null), '最初は予告');
+  // 降った手裏剣は、真下へ落ちる
+  const q = createState(); q.phase = 'running'; q.onGround = false; q.falling = true; q.y = 300; q.x = 180; q.vy = 0;
+  q.shurikens.push({ x: 300, y: 600, spawn: 0 }); step(q, p, null); assert.ok(q.shurikens[0].y < 600, '落ちる');
+  // 当たったら、上昇が止まって落ちる。続けては当たらない
+  const h = createState(); h.phase = 'running'; h.onGround = false; h.falling = false; h.y = 300; h.x = 180; h.vy = 500;
+  h.shurikens.push({ x: 180, y: 330, spawn: 0 });
+  step(h, p, null);
+  assert.equal(h.hitCount, 1); assert.ok(h.vy <= -SHURIKEN.fall + 1e-6 || h.falling, '落ちはじめる');
+  assert.ok(h.vy < 0, `落ちる(vy=${h.vy.toFixed(0)})`);
+  h.shurikens.push({ x: h.x, y: h.y + 16, spawn: 0 }); step(h, p, null);
+  assert.equal(h.hitCount, 1, '当たった直後は当たらない');
+  // 地面にいるときは当たらない
+  const g = createState(); g.phase = 'running'; g.shurikens.push({ x: g.x, y: 20, spawn: 0 }); step(g, p, null);
+  assert.equal(g.hitCount, 0, '地面では当たらない');
+  // 使った側には降らない(受けた側にだけ降る)
+  const owner = createState(); owner.phase = 'running'; for (let i = 0; i < 200; i++) step(owner, p, null);
+  assert.equal(owner.shurikens.length, 0);
+  // 強いほど数が多い。同じ入力なら同じ配置
+  const count = (power) => { const z = mk(power); z.onGround = false; z.falling = true; z.vy = -0.0001; z.y = 5000; z.x = 180; for (let i = 0; i < 300; i++) { z.y = 5000; step(z, p, null); } return z.hitCount + z.shurikens.length; };
+  assert.ok(count(1.3) >= count(0.7));
+  const a = mk(), b = mk(); [a, b].forEach((z) => step(z, p, null)); assert.deepEqual(a.shurikens, b.shurikens);
+  console.log('OK  手裏剣: 予告→降る・当たると落ちる・当たった直後と地面では当たらない・使った側には降らない');
 }
 
 console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);

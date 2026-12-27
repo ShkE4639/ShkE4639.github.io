@@ -2,7 +2,7 @@
 // カメラの動きや補間は「見た目だけ」の話なので、ここで完結させる(simには影響しない)。
 
 import { WORLD, STEP } from './config.js';
-import { elapsedSeconds, isActive, INTERFERE, ORB, skillActive, windNow, WIND } from './sim.js';
+import { elapsedSeconds, isActive, INTERFERE, ORB, skillActive, windNow, WIND, SHURIKEN } from './sim.js';
 import { blockX } from './stage.js';
 import { LESSONS } from './lessons.js';
 import { getSkin, poseOf, tiltOf } from './characters.js';
@@ -214,6 +214,34 @@ export function createRenderer(canvas) {
     });
   }
 
+  // 手裏剣: 回りながら降る4枚刃。予告(降りはじめる前)は、画面の上に赤い▼が点滅する(自分に向けられたものだけ)。
+  function drawShurikens(list, blink) {
+    const t = performance.now() / 1000;
+    for (const h of list) {
+      if (h.y === null) continue;
+      const y = sy(h.y);
+      if (y < -20 || y > H + 20) continue;
+      ctx.save();
+      ctx.translate(h.x, y); ctx.rotate(t * 14 + h.x);
+      ctx.fillStyle = '#cfd6e4'; ctx.strokeStyle = '#2a3042'; ctx.lineWidth = 1.5;
+      const R = SHURIKEN.r + 4, r = 3.5;
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4, rr = i % 2 === 0 ? R : r; ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#2a3042'; ctx.beginPath(); ctx.arc(0, 0, 2, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+  }
+  function drawShurikenWarn(s) {
+    const t = performance.now() / 1000;
+    for (const h of s.shurikens) {
+      if (h.y !== null) continue;
+      const a = 0.5 + 0.5 * Math.sin(t * 20);
+      ctx.fillStyle = `rgba(255,90,90,${0.45 + 0.4 * a})`;
+      ctx.beginPath(); ctx.moveTo(h.x - 9, 6); ctx.lineTo(h.x + 9, 6); ctx.lineTo(h.x, 22); ctx.closePath(); ctx.fill();
+    }
+  }
+
   // 強風の見た目: 風の向きへ流れる白い筋。自分が受けているときは画面全体、相手が受けているときは相手のまわりだけ。
   //   風向きが入れ替わる間は、筋がゆっくり止まって逆へ流れ出す。
   function drawGust(s, x, y, full) {
@@ -415,6 +443,8 @@ export function createRenderer(canvas) {
     ctx.globalAlpha = 1;
     drawItems(p, state.taken);
     drawOrbs(p, state.orbTaken);
+    drawShurikens(state.shurikens);
+    if (other && other.kind === 'rival') drawShurikens(other.s.shurikens);
     drawExtras(state.extras, state.step, true);                       // 自分に向けられた妨害
     if (other && other.kind === 'rival') drawExtras(other.s.extras, other.s.step, false); // 自分が出した妨害
 
@@ -459,6 +489,7 @@ export function createRenderer(canvas) {
     ctx.fillStyle = valid ? 'rgba(110,231,160,0.6)' : 'rgba(242,166,90,0.55)';
     ctx.beginPath(); ctx.ellipse(px, sy(py) + 1, 22, 6, 0, 0, Math.PI * 2); ctx.fill();
     if (isActive(state, 'pass')) ctx.globalAlpha = 0.55;     // すり抜け中は半透明
+    if (state.step < state.hitCool && Math.floor(state.step / 4) % 2 === 0) ctx.globalAlpha = 0.4; // 手裏剣に当たった直後は点滅
     getSkin('player').draw(ctx, { x: px, y: sy(py), pose: poseOf(state, performance.now()), tilt: tiltOf(state, p), look: looks.me });
     ctx.globalAlpha = 1;
     drawEffectLook(state, px, sy(py), 1, false);                  // 高く跳べる=黄色い枠 / ジャンプが低い=赤い点線の枠
@@ -842,6 +873,7 @@ export function createRenderer(canvas) {
     if (other && other.kind === 'rival') checkCrumble(other.s);
     drawDebris();
     drawGust(state, 0, 0, true);
+    drawShurikenWarn(state);
     if (other && other.kind === 'rival') drawGust(other.s, other.s.x, sy(other.s.y) - 20, false);
     drawMarkers(showMarkers || overlay !== null); // タイトル・説明のデモでは、タップの衝撃を必ず見せる
     drawWind();
