@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { STEP, WORLD, PARAM_DEFS, OPPONENTS, defaultValues, sanitizeValues, gameplayKey, DISPLAY_KEYS } from '../src/config.js';
-import { deriveParams, tiltFromDx, createState, step, runLog, elapsedSeconds, addInterference, INTERFERE, ITEM, isActive, sendItem, clashing, knock, CLASH } from '../src/sim.js';
+import { deriveParams, tiltFromDx, createState, step, runLog, elapsedSeconds, addInterference, INTERFERE, ITEM, isActive, sendItem, clashing, knock, CLASH, ORB, skillPower, skillActive, sendSkill } from '../src/sim.js';
 import { OBSTACLES, buildObstacles, blockX } from '../src/stage.js';
 import { createAssist, updateAssist, ASSIST, MSG_LAND } from '../src/assist.js';
 import { createDemo, demoStep, TUTORIAL } from '../src/demo.js';
@@ -763,6 +763,40 @@ const values = { ...defaultValues(), useObstacles: 0 };
   for (let i = 0; i < 10 && !s.jumpEvent; i++) step(s, p, null);
   assert.ok(s.vx <= 0, `右を押したら左へ(vx=${s.vx})`);
   console.log('OK  先行入力: 押した瞬間の位置関係で向きが決まる');
+}
+
+// 36: 光る玉と必殺技(玉3個→必殺技。差で長さ・強さが変わる)
+{
+  const bv = { ...defaultValues(), useObstacles: 1, itemSeed: 2 };
+  const p = deriveParams(bv);
+  assert.ok(p.orbs.length >= 6, `玉がある(${p.orbs.length})`);
+  p.orbs.forEach((o) => { assert.ok(o.x >= p.lineL && o.x <= p.lineR); assert.ok(!p.obstacles.some((b) => o.y > b.y - 20 && o.y < b.y + b.h + 20), '玉はブロックと重ならない'); assert.ok(!p.items.some((m) => Math.abs(m.y - o.y) < 40), '玉はアイテムと重ならない'); });
+  assert.equal(deriveParams({ ...bv, useObstacles: 0 }).orbs.length, 0, 'バトル以外に玉はない');
+  assert.deepEqual(deriveParams(bv).orbs, p.orbs, '同じ seed なら同じ配置');
+  assert.deepEqual(deriveParams({ ...bv }).items, p.items, '玉を足してもアイテムの配置は変わらない');
+  // 取る → 3個で必殺技
+  const put = (s, i) => { s.x = p.orbs[i].x; s.y = p.orbs[i].y - 16; s.onGround = false; s.falling = true; s.vy = 0; s.phase = 'running'; step(s, p, null); };
+  const s = createState();
+  put(s, 0); assert.equal(s.orbs, 1); assert.equal(s.skillEvent, null);
+  put(s, 1); assert.equal(s.orbs, 2);
+  put(s, 2); assert.equal(s.orbs, 0, '3個で0に戻る'); assert.equal(s.skillEvent.n, 1);
+  assert.equal(s.skillEvent.steps, ORB.skillSteps, '差0なら基本の長さ'); assert.equal(s.orbTaken.length, 3);
+  // 差で長さが変わる(遅れているほど長い・リードしているほど短い。上限・下限あり)
+  assert.ok(skillPower(300) > 1 && skillPower(-300) < 1);
+  assert.equal(skillPower(99999), ORB.powerMax); assert.equal(skillPower(-99999), ORB.powerMin);
+  const s2 = createState(); s2.gap = 400; [0, 1, 2].forEach((i) => put(s2, i));
+  assert.equal(s2.skillEvent.steps, Math.round(ORB.skillSteps * 1.3));
+  // 相手と共有(先に取ったほうのもの)
+  const a = createState(), b = createState(); b.orbTaken = a.orbTaken;
+  put(a, 0); put(b, 0); assert.equal(b.orbs, 0, '取られた玉は取れない');
+  // 遅れているときは、少し離れていても取れる
+  const near = (gap) => { const q = createState(); q.gap = gap; q.phase = 'running'; q.onGround = false; q.falling = true; q.x = p.orbs[0].x + 16 + 30; q.y = p.orbs[0].y - 16; step(q, p, null); return q.orbs; };
+  assert.equal(near(0), 0); assert.equal(near(ORB.helpGap), 1);
+  // 必殺技を受ける
+  const t = createState(); sendSkill('wind', t, s2.skillEvent);
+  assert.ok(skillActive(t, 'wind') && !skillActive(t, 'shuriken'));
+  t.step += s2.skillEvent.steps; assert.ok(!skillActive(t));
+  console.log('OK  光る玉と必殺技: 配置・3個で発動・差で長さが変わる・共有・遅れているとき範囲が広い');
 }
 
 console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);

@@ -2,7 +2,7 @@
 // カメラの動きや補間は「見た目だけ」の話なので、ここで完結させる(simには影響しない)。
 
 import { WORLD, STEP } from './config.js';
-import { elapsedSeconds, isActive, INTERFERE } from './sim.js';
+import { elapsedSeconds, isActive, INTERFERE, ORB, skillActive } from './sim.js';
 import { blockX } from './stage.js';
 import { LESSONS } from './lessons.js';
 import { getSkin, poseOf, tiltOf } from './characters.js';
@@ -196,6 +196,43 @@ export function createRenderer(canvas) {
     });
   }
 
+  // 光る玉(必殺技のもと): 白金色にまたたく玉。アイテム(色つきの丸)と見分けがつくように、星形の光をつける。
+  function drawOrbs(p, taken) {
+    const t = performance.now() / 1000;
+    p.orbs.forEach((o, i) => {
+      if (taken.includes(i)) return;
+      const y = sy(o.y) + Math.sin(t * 2.5 + i * 1.7) * 4;
+      if (y < -30 || y > H + 30) return;
+      const g = ctx.createRadialGradient(o.x, y, 2, o.x, y, 26);
+      g.addColorStop(0, 'rgba(255,250,210,0.95)'); g.addColorStop(0.35, 'rgba(255,230,120,0.5)'); g.addColorStop(1, 'rgba(255,230,120,0)');
+      ctx.fillStyle = g; ctx.fillRect(o.x - 26, y - 26, 52, 52);
+      ctx.fillStyle = '#fffbe0';
+      ctx.beginPath(); ctx.arc(o.x, y, 8, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = `rgba(255,245,190,${0.5 + 0.4 * Math.sin(t * 6 + i)})`; ctx.lineWidth = 2;
+      const L = 14 + Math.sin(t * 6 + i) * 3;                          // 十字にきらめく
+      ctx.beginPath(); ctx.moveTo(o.x - L, y); ctx.lineTo(o.x + L, y); ctx.moveTo(o.x, y - L); ctx.lineTo(o.x, y + L); ctx.stroke();
+    });
+  }
+
+  // 玉の数(下の左=自分 / 右=ライバル)。●=持っている玉 ○=まだ。必殺技が出ている間は、残り時間の棒を出す。
+  function drawOrbGauge(state, other) {
+    const one = (s, x, y, label, align) => {
+      const dir = align === 'left' ? 1 : -1;
+      text(label, x, y, 11, 'rgba(255,255,255,0.7)', align);
+      for (let i = 0; i < ORB.need; i++) {
+        const cx = x + dir * (8 + i * 16) + (align === 'right' ? 0 : 0);
+        ctx.beginPath(); ctx.arc(cx, y + 14, 6, 0, Math.PI * 2);
+        if (i < s.orbs) { ctx.fillStyle = '#ffe680'; ctx.fill(); } else { ctx.strokeStyle = 'rgba(255,230,128,0.6)'; ctx.lineWidth = 2; ctx.stroke(); }
+      }
+      if (skillActive(s)) {                                          // 受けている必殺技の残り
+        const left = (s.skill.until - s.step) / 300;
+        ctx.fillStyle = '#ff9a9a'; ctx.fillRect(align === 'left' ? x : x - 54, y + 26, 54 * Math.min(1, left), 4);
+      }
+    };
+    one(state, 12, H - 72, 'あなた', 'left');
+    if (other && other.kind === 'rival') one(other.s, W - 12, H - 72, 'ライバル', 'right');
+  }
+
   // 妨害で出たブロック。予告のあいだ(まだ当たらない)は点線で点滅、出てからは塗りつぶし。
   //   incoming=true: 自分に向けられた妨害(ピンク) / false: 自分が相手に出した妨害(水色)
   function drawExtras(list, step, incoming) {
@@ -354,6 +391,7 @@ export function createRenderer(canvas) {
     drawObstacles(p, state.step);
     ctx.globalAlpha = 1;
     drawItems(p, state.taken);
+    drawOrbs(p, state.orbTaken);
     drawExtras(state.extras, state.step, true);                       // 自分に向けられた妨害
     if (other && other.kind === 'rival') drawExtras(other.s.extras, other.s.step, false); // 自分が出した妨害
 
@@ -792,6 +830,7 @@ export function createRenderer(canvas) {
     }
     drawHud(state, p, other);
     if (minimap) drawMinimap(state, p, other, py);
+    if (minimap && p.orbs.length) drawOrbGauge(state, other);
     if (notice) text(notice.text, W / 2, H - 22, 16, notice.bad ? '#ff9a9a' : '#ffd54a', 'center', true);
     if (state.phase === 'ready') drawReady(state, stageHint);
     if (result) drawResult(result);

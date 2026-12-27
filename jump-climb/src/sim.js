@@ -10,7 +10,7 @@
 //       描画側で上下を反転する。画面の横幅=世界の横幅なので、タップの x がそのまま使える。
 
 import { STEP, WORLD } from './config.js';
-import { buildObstacles, blockX, buildItems } from './stage.js';
+import { buildObstacles, blockX, buildItems, buildOrbs } from './stage.js';
 
 const EPS = 1e-9;
 
@@ -27,6 +27,9 @@ export function deriveParams(values) {
     ? buildObstacles(values.wallInset, WORLD.width - values.wallInset)
         .filter((o) => o.y < values.stageHeight && (values.useObstacles === 1 || o.kind === 'fixed'))
     : [];
+  const itemsList = values.useObstacles === 1
+    ? buildItems(values.itemSeed ?? 1, values.stageHeight, obstacles, values.wallInset, WORLD.width - values.wallInset)
+    : [];      // アイテムの配置は itemSeed で決まる(main.js が走るたびに新しい値を渡す)
   return {
     g,
     gFall: g * values.fallGravityMult,
@@ -48,9 +51,10 @@ export function deriveParams(values) {
     tapLineY: WORLD.height * WORLD.playerScreenYRatio,
     // 障害物(ステージの高さより上にあるものは使わない)
     obstacles,
-    items: values.useObstacles === 1
-      ? buildItems(values.itemSeed ?? 1, values.stageHeight, obstacles, values.wallInset, WORLD.width - values.wallInset)
-      : [],      // アイテムの配置は itemSeed で決まる(main.js が走るたびに新しい値を渡す)
+    items: itemsList,      // アイテムの配置は itemSeed で決まる(main.js が走るたびに新しい値を渡す)
+    orbs: values.useObstacles === 1                // 光る玉(バトルだけ)
+      ? buildOrbs(values.itemSeed ?? 1, values.stageHeight, obstacles, itemsList, values.wallInset, WORLD.width - values.wallInset)
+      : [],
     xMin: values.wallInset + half,                 // キャラの端が境界線に触れる位置
     xMax: WORLD.width - values.wallInset - half,
   };
@@ -111,6 +115,13 @@ export function createState() {
     itemCount: 0,        // 自分が取った数
     effects: { high: 0, pass: 0, low: 0 }, // 効果が切れるステップ(いまのステップより大きければ効果中)
     itemEvent: null,     // 直前に取ったアイテム { n, kind }(音・演出用)
+    orbTaken: [],        // 取られた光る玉(p.orbs の番号。相手と共有する)
+    orbs: 0,             // いま持っている玉の数(ORB.need になると必殺技が出て 0 に戻る)
+    orbEvent: null,      // 直前に玉を取ったときの { n }(音・演出用)
+    gap: 0,              // 相手との差(相手の高さ − 自分の高さ。正なら自分が遅れている)。main.js が毎ステップ入れる
+    skillCount: 0,       // 必殺技を出した回数
+    skillEvent: null,    // 直前に出した必殺技 { n, power, steps }(相手へ渡す・演出用)
+    skill: null,         // 自分が受けている必殺技 { kind, until, power }(until のステップまで)
     ride: null,          // 乗っている動くブロック(なければ null)。乗っている間は onGround=true として扱う
     maxY: 0,
   };
@@ -134,6 +145,20 @@ export function knock(s, p, dir, upper) {
 }
 
 // アイテム。highSide=「高く跳べる」中の横速度の倍率(高く跳ぶと空中が長くなり、横に進みすぎて壁に当たるため、下げて釣り合わせる。0.8≒1/1.25で、1回の横移動が普段と同じ) durationSteps=効果の長さ(ステップ。60=1秒) highBoost/lowBoost=ジャンプの初速の倍率(高さは約その2乗) radius=取れる範囲(px)
+// 光る玉と必殺技。need=必殺技に必要な玉の数 radius=玉を取れる範囲(px) helpRadius=遅れているときの範囲 helpGap=「遅れている」とみなす差(px)
+// skillSteps=必殺技の基本の長さ(ステップ。300=5秒)。長さは差で変わる: power = 1 + 差×perPx を powerMin〜powerMax に収める
+//   (差が大きいほど長く・強く、リードしているときは短く・弱く。マリオカートの順位による調整と同じ考え方)
+export const ORB = { need: 3, radius: 22, helpRadius: 40, helpGap: 100, skillSteps: 300, perPx: 1 / 1000, powerMin: 0.7, powerMax: 1.3 };
+export function skillPower(gap) {
+  return Math.max(ORB.powerMin, Math.min(ORB.powerMax, 1 + gap * ORB.perPx));
+}
+export function skillActive(s, kind) {
+  return !!s.skill && s.skill.until > s.step && (!kind || s.skill.kind === kind);
+}
+// 必殺技を受ける(相手が出した)。kind は 'wind'(強風) か 'shuriken'(手裏剣)。長さ・強さは出した側の power で決まる
+export function sendSkill(kind, target, ev) {
+  target.skill = { kind, until: target.step + ev.steps, power: ev.power };
+}
 export const ITEM = { durationSteps: 480, highBoost: 1.25, highSide: 0.8, lowBoost: 0.8, radius: 18 };
 export const isActive = (s, kind) => s.effects[kind] > s.step;
 
@@ -164,6 +189,30 @@ function pickItems(s, p) {
       s.itemCount++;
       s.itemEvent = { n: s.itemCount, kind: it.kind };
       return;                                  // 1つ取ったら、このステップはここまで
+    }
+  }
+}
+
+function pickOrbs(s, p) {
+  const half = WORLD.playerSize / 2;
+  const cy = s.y + half;
+  const r = s.gap >= ORB.helpGap ? ORB.helpRadius : ORB.radius;      // 遅れているときは、少し離れていても取れる
+  for (let i = 0; i < p.orbs.length; i++) {
+    if (s.orbTaken.includes(i)) continue;
+    const o = p.orbs[i];
+    const dx = Math.max(0, Math.abs(o.x - s.x) - half);
+    const dy = Math.max(0, Math.abs(o.y - cy) - half);
+    if (dx * dx + dy * dy <= r * r) {
+      s.orbTaken.push(i);
+      s.orbs++;
+      s.orbEvent = { n: s.orbEvent ? s.orbEvent.n + 1 : 1 };
+      if (s.orbs >= ORB.need) {
+        s.orbs = 0;
+        s.skillCount++;
+        const power = skillPower(s.gap);
+        s.skillEvent = { n: s.skillCount, power, steps: Math.round(ORB.skillSteps * power) };
+      }
+      return;
     }
   }
 }
@@ -363,6 +412,7 @@ export function step(s, p, tap) {
   }
 
   if (p.items.length) pickItems(s, p);
+  if (p.orbs.length) pickOrbs(s, p);
 
   // 3. ゴール判定
   if (s.y > s.maxY) s.maxY = s.y;

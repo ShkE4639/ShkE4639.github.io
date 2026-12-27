@@ -93,6 +93,33 @@ export function buildItems(seed, stageHeight, obstacles, lineL, lineR) {
   return items;
 }
 
+// 光る玉(必殺技のもと)。3個取ると必殺技。アイテムの配置とは別の乱数で決める(アイテムの配置を変えないため)。
+export const ORB_RULES = {
+  firstY: 650,                 // 最初の玉の高さの目安
+  gapMin: 380, gapMax: 520,    // 玉同士の高さの間隔(px)。小さいほど玉が多く、必殺技が出やすい
+  edge: 40,                    // 境界線からの余白(px)
+  blockMargin: 30,             // ブロックからの余白(px)
+  itemMargin: 50,              // アイテムからの余白(px。重ならないように)
+};
+export function buildOrbs(seed, stageHeight, obstacles, items, lineL, lineR) {
+  const R = ORB_RULES;
+  const rnd = makeRng((seed ^ 0x9e3779b9) >>> 0);
+  const orbs = [];
+  let y = R.firstY + rnd() * 80;
+  while (y < stageHeight - 150) {
+    for (let guard = 0; guard < 6; guard++) {
+      const o = obstacles.find((b) => y > b.y - R.blockMargin && y < b.y + b.h + R.blockMargin);
+      const it = items.find((m) => Math.abs(m.y - y) < R.itemMargin);
+      if (o) y = o.y + o.h + R.blockMargin + 1;
+      else if (it) y = it.y + R.itemMargin + 1;
+      else break;
+    }
+    orbs.push({ x: lineL + R.edge + rnd() * (lineR - lineL - R.edge * 2), y });
+    y += R.gapMin + rnd() * (R.gapMax - R.gapMin);
+  }
+  return orbs;
+}
+
 // ステージの版。ブロックの配置や動きを変えたら 1 つ上げる(古いベストタイム・影の記録と混ざらないようにするため)。
 export const STAGE_VERSION = 3;
 

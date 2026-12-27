@@ -13,7 +13,7 @@
 
 import { STEP, WORLD, PARAM_DEFS, defaultValues, sanitizeValues, gameplayKey, isBattle, OPPONENTS } from './config.js';
 import { STAGE_VERSION } from './stage.js';
-import { deriveParams, createState, step, elapsedSeconds, sendItem, clashing, knock, CLASH } from './sim.js';
+import { deriveParams, createState, step, elapsedSeconds, sendItem, sendSkill, clashing, knock, CLASH } from './sim.js';
 import { createInput } from './input.js';
 import { createRecorder, recordTap } from './recorder.js';
 import { createRenderer, BUTTONS } from './render.js';
@@ -57,6 +57,8 @@ let clash = null;      // ぶつかった演出 { x, y, t0 }
 let lastClash = -999;  // 最後にぶつかったステップ
 let notice = null; // 画面に出す一言 { text, until }
 let seenItem = { me: 0, rival: 0 }; // 取ったアイテムの数(増えたら、相手に渡す・知らせる)
+let seenOrb = { me: 0, rival: 0 };    // 取った玉の数
+let seenSkill = { me: 0, rival: 0 };  // 出した必殺技の数
 let other = null; // 同時に走る相手 { kind: 'shadow' | 'rival', run }(本番だけ。なしなら null)
 // ベスト・影の保存先の目印(ゲームの結果に関係する設定 + ステージの版)
 const recordKey = () => gameplayKey(values) + ':s' + STAGE_VERSION;
@@ -78,7 +80,7 @@ function newRun() {
   assist = practice ? createAssist({ ring: true, land: true, wall: true }) : null; // 補助表示は練習だけ
   state = createState();
   other = loadOther();
-  if (other && other.kind === 'rival') other.run.s.taken = state.taken; // アイテムは自分と相手で共有(先に取ったほうのもの)
+  if (other && other.kind === 'rival') { other.run.s.taken = state.taken; other.run.s.orbTaken = state.orbTaken; } // アイテムと玉は自分と相手で共有(先に取ったほうのもの)
   rec = createRecorder(values);
   result = null;
   lost = false;
@@ -86,6 +88,8 @@ function newRun() {
   clash = null;
   lastClash = -999;
   seenItem = { me: 0, rival: 0 };
+  seenOrb = { me: 0, rival: 0 };
+  seenSkill = { me: 0, rival: 0 };
   input.clear();
   renderer.snapCamera(0);
 }
@@ -171,6 +175,26 @@ function relayItems() {
   }
 }
 
+// 光る玉と必殺技の知らせ。玉を取った → 音 / 必殺技が出た → 相手に渡す + 画面に一言
+//   必殺技は、自分=旅人の「強風」、ライバル=忍者の「手裏剣」(効果の中身は、これから作る)
+const SKILL_KIND = { me: 'wind', rival: 'shuriken' };
+const SKILL_NAME = { wind: '強風', shuriken: '手裏剣' };
+function relayOrbs() {
+  const pairs = [['me', state, other.run.s], ['rival', other.run.s, state]];
+  for (const [who, from, to] of pairs) {
+    const o = from.orbEvent;
+    if (o && o.n !== seenOrb[who]) { seenOrb[who] = o.n; if (who === 'me') audio.play({ name: 'item' }); }
+    const ev = from.skillEvent;
+    if (!ev || ev.n === seenSkill[who]) continue;
+    seenSkill[who] = ev.n;
+    const kind = SKILL_KIND[who];
+    sendSkill(kind, to, ev);
+    const sec = (ev.steps / 60).toFixed(1);
+    notice = { text: who === 'me' ? `必殺技「${SKILL_NAME[kind]}」! (${sec}秒)` : `ライバルの必殺技「${SKILL_NAME[kind]}」! (${sec}秒)`, until: performance.now() + 2600, bad: who === 'rival' };
+    audio.play({ name: who === 'me' ? 'crumble' : 'hit' });
+  }
+}
+
 // sim を1ステップ進める
 function advance() {
   const tap = input.take();
@@ -179,10 +203,11 @@ function advance() {
     return;
   }
   if (tap) recordTap(rec, state.step, tap); // 「いまのステップ番号」で記録
+  if (other && other.kind === 'rival') { state.gap = other.run.s.y - state.y; other.run.s.gap = -state.gap; } // 相手との差(玉・必殺技の調整に使う)
   step(state, p, tap);
   if (assist) updateAssist(assist, state, p);
   if (other) (other.kind === 'shadow' ? stepShadow : stepRival)(other.run, p, state.phase === 'running'); // 相手も同じ歩調で進める
-  if (other && other.kind === 'rival') { clashCheck(); relayItems(); }
+  if (other && other.kind === 'rival') { clashCheck(); relayItems(); relayOrbs(); }
   for (const ev of collectEvents(sfx, state)) audio.play(ev);   // 効果音(練習と本番のみ。advance が呼ばれるのはそのときだけ)
   if (state.cleared) onCleared();
   else if (other && other.kind === 'rival' && other.run.s.cleared) onLost();   // ライバルが先にゴールしたら、その時点で終わり
