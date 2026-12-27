@@ -2,7 +2,7 @@
 // カメラの動きや補間は「見た目だけ」の話なので、ここで完結させる(simには影響しない)。
 
 import { WORLD, STEP } from './config.js';
-import { elapsedSeconds, isActive, INTERFERE, ORB, skillActive } from './sim.js';
+import { elapsedSeconds, isActive, INTERFERE, ORB, skillActive, windNow, WIND } from './sim.js';
 import { blockX } from './stage.js';
 import { LESSONS } from './lessons.js';
 import { getSkin, poseOf, tiltOf } from './characters.js';
@@ -214,6 +214,27 @@ export function createRenderer(canvas) {
     });
   }
 
+  // 強風の見た目: 風の向きへ流れる白い筋。自分が受けているときは画面全体、相手が受けているときは相手のまわりだけ。
+  //   風向きが入れ替わる間は、筋がゆっくり止まって逆へ流れ出す。
+  function drawGust(s, x, y, full) {
+    const w = windNow(s);
+    const k = w / (WIND.speed * (s.skill ? s.skill.power : 1));       // -1〜1(向きと強さ)
+    if (Math.abs(k) < 0.05) return;
+    const t = performance.now() / 1000;
+    ctx.save();
+    ctx.lineCap = 'round'; ctx.lineWidth = 2;
+    const n = full ? 16 : 6;
+    for (let i = 0; i < n; i++) {
+      const len = 24 + (i % 3) * 12;
+      let px, py;
+      if (full) { py = (i * 97 + 31) % H; px = (((i * 131 + t * 220 * k * (0.8 + (i % 4) * 0.15)) % (W + 80)) + (W + 80)) % (W + 80) - 40; }
+      else { py = y - 50 + ((i * 17) % 60); px = x - 50 + ((((i * 29 + t * 120 * k) % 100) + 100) % 100); }
+      ctx.strokeStyle = `rgba(215,238,255,${(full ? 0.4 : 0.5) * Math.min(1, Math.abs(k) * 1.5)})`;
+      ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px - Math.sign(k) * len, py); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   // 玉の数(下の左=自分 / 右=ライバル)。●=持っている玉 ○=まだ。必殺技が出ている間は、残り時間の棒を出す。
   function drawOrbGauge(state, other) {
     const one = (s, x, y, label, align) => {
@@ -226,6 +247,8 @@ export function createRenderer(canvas) {
       }
       if (skillActive(s)) {                                          // 受けている必殺技の残り
         const left = (s.skill.until - s.step) / 300;
+        const w = windNow(s), arrow = w > 1 ? '→' : w < -1 ? '←' : '';
+        text((s.skill.kind === 'wind' ? '強風' : '手裏剣') + arrow, align === 'left' ? x + 60 : x - 60, y + 31, 11, '#ff9a9a', align === 'left' ? 'left' : 'right');
         ctx.fillStyle = '#ff9a9a'; ctx.fillRect(align === 'left' ? x : x - 54, y + 26, 54 * Math.min(1, left), 4);
       }
     };
@@ -818,6 +841,8 @@ export function createRenderer(canvas) {
     checkCrumble(state);
     if (other && other.kind === 'rival') checkCrumble(other.s);
     drawDebris();
+    drawGust(state, 0, 0, true);
+    if (other && other.kind === 'rival') drawGust(other.s, other.s.x, sy(other.s.y) - 20, false);
     drawMarkers(showMarkers || overlay !== null); // タイトル・説明のデモでは、タップの衝撃を必ず見せる
     drawWind();
     drawRejects();

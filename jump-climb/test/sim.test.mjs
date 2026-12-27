@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { STEP, WORLD, PARAM_DEFS, OPPONENTS, defaultValues, sanitizeValues, gameplayKey, DISPLAY_KEYS } from '../src/config.js';
-import { deriveParams, tiltFromDx, createState, step, runLog, elapsedSeconds, addInterference, INTERFERE, ITEM, isActive, sendItem, clashing, knock, CLASH, ORB, skillPower, skillActive, sendSkill } from '../src/sim.js';
+import { deriveParams, tiltFromDx, createState, step, runLog, elapsedSeconds, addInterference, INTERFERE, ITEM, isActive, sendItem, clashing, knock, CLASH, ORB, skillPower, skillActive, sendSkill, windNow, WIND } from '../src/sim.js';
 import { OBSTACLES, buildObstacles, blockX } from '../src/stage.js';
 import { createAssist, updateAssist, ASSIST, MSG_LAND } from '../src/assist.js';
 import { createDemo, demoStep, TUTORIAL } from '../src/demo.js';
@@ -797,6 +797,39 @@ const values = { ...defaultValues(), useObstacles: 0 };
   assert.ok(skillActive(t, 'wind') && !skillActive(t, 'shuriken'));
   t.step += s2.skillEvent.steps; assert.ok(!skillActive(t));
   console.log('OK  光る玉と必殺技: 配置・3個で発動・差で長さが変わる・共有・遅れているとき範囲が広い');
+}
+
+// 37: 強風(旅人の必殺技)
+{
+  const p = deriveParams({ ...defaultValues(), useObstacles: 0 });
+  const mk = (n = 1, power = 1) => { const s = createState(); s.phase = 'running'; sendSkill('wind', s, { n, power, steps: 600 }); return s; };
+  const s = mk(1);
+  assert.equal(windNow(createState()), 0, '受けていなければ風なし');
+  assert.equal(windNow(s), WIND.speed, '最初は右(1回目)');
+  s.step = 100; assert.equal(windNow(s), WIND.speed);
+  s.step = WIND.period + WIND.ramp; assert.equal(windNow(s), -WIND.speed, '次は左');
+  s.step = WIND.period + WIND.ramp / 2; assert.ok(Math.abs(windNow(s)) < 1e-9, '入れ替わりの途中は 0');
+  s.step = 601; assert.equal(windNow(s), 0, '終わったら 0');
+  assert.equal(windNow(mk(2)), -WIND.speed, '2回目は左から');
+  assert.ok(Math.abs(windNow(mk(1, 1.3))) > Math.abs(windNow(mk(1, 0.7))), '強いほど風が強い');
+  // 空中で風の向きに流される。壁際では風上へ進みにくい
+  const air = (windy, tapDx) => {
+    const q = windy ? mk(1) : createState(); q.phase = 'running'; q.onGround = true; q.x = 180; q.y = 0; q.step = 0; if (windy) q.skill.start = 0;
+    step(q, p, { x: 180 + tapDx, y: 285 }); const x0 = q.x; const vy0 = q.vy;
+    for (let i = 0; i < 400 && !q.onGround; i++) step(q, p, null);
+    return { dx: q.x - x0, vy0 };
+  };
+  const a0 = air(false, 60), a1 = air(true, 60);   // 右をタップ=左へ跳ぶ。右風なので、左へ進みにくい
+  assert.ok(a0.dx < 0 && a1.dx > a0.dx, `風上へは進みにくい(${a0.dx.toFixed(0)} → ${a1.dx.toFixed(0)})`);
+  const b0 = air(false, -60), b1 = air(true, -60);  // 左をタップ=右へ跳ぶ。右風なので、進みすぎる
+  assert.ok(b0.dx > 0 && b1.dx > b0.dx, '風下へは進みすぎる');
+  assert.ok(a1.vy0 < a0.vy0 && a1.vy0 > a0.vy0 * 0.85, '上昇が少し弱い');
+  // 壁際でも風は効く(右の壁に着いていても、左へ跳ぶとその分短くなる)
+  const w0 = createState(); w0.phase = 'running'; w0.onGround = true; w0.x = p.xMax; w0.y = 0;
+  const w1 = mk(1); w1.onGround = true; w1.x = p.xMax; w1.y = 0; w1.skill.start = 0;
+  for (const q of [w0, w1]) { step(q, p, { x: p.xMax + 60, y: 285 }); const x0 = q.x; for (let i = 0; i < 400 && !q.onGround; i++) step(q, p, null); q.moved = x0 - q.x; }
+  assert.ok(w1.moved < w0.moved, `壁際でも風が効く(${w0.moved.toFixed(0)} → ${w1.moved.toFixed(0)})`);
+  console.log('OK  強風: 向きの入れ替わり・流される・壁際でも効く・上昇が弱い');
 }
 
 console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);

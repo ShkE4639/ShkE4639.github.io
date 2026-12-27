@@ -157,7 +157,23 @@ export function skillActive(s, kind) {
 }
 // 必殺技を受ける(相手が出した)。kind は 'wind'(強風) か 'shuriken'(手裏剣)。長さ・強さは出した側の power で決まる
 export function sendSkill(kind, target, ev) {
-  target.skill = { kind, until: target.step + ev.steps, power: ev.power };
+  // start=始まりのステップ dir0=風の最初の向き(+1=右 / -1=左。出すたびに交互)
+  target.skill = { kind, start: target.step, until: target.step + ev.steps, power: ev.power, dir0: ev.n % 2 ? 1 : -1 };
+}
+
+// 強風(旅人の必殺技)。空中にいる間、ずっと横へ流される。壁際でも効く(風上へは進みにくく、風下へは進みすぎる)。
+//   speed=風の速さ(px/秒。power 倍される。普通のジャンプの横速度 220 に対し、逆向きだと 約130・同じ向きだと 約310)
+//   upMul=ジャンプの初速の倍率(1に近いほど弱い。power で強さが変わる) period=風向きが入れ替わる間隔(ステップ) ramp=入れ替わるのにかける時間(ステップ)
+export const WIND = { speed: 90, upMul: 0.9, period: 180, ramp: 30 };
+// いまの風(px/秒。正=右へ)。強風を受けていなければ 0
+export function windNow(s) {
+  if (!skillActive(s, 'wind')) return 0;
+  const k = s.skill, t = s.step - k.start;
+  const phase = Math.floor(t / WIND.period), frac = t - phase * WIND.period;
+  const dirOf = (ph) => (ph % 2 === 0 ? k.dir0 : -k.dir0);
+  let dir = dirOf(phase);
+  if (phase > 0 && frac < WIND.ramp) dir = dirOf(phase - 1) + (dirOf(phase) - dirOf(phase - 1)) * (frac / WIND.ramp);  // ゆっくり向きが変わる
+  return dir * WIND.speed * k.power;
 }
 export const ITEM = { durationSteps: 480, highBoost: 1.25, highSide: 0.8, lowBoost: 0.8, radius: 18 };
 export const isActive = (s, kind) => s.effects[kind] > s.step;
@@ -233,7 +249,7 @@ function doJump(s, p, tapX, tapY, tiltIn) {
   const n = tilt < 0 ? -tilt : tilt;
   s.lastJumpY = s.y;
   s.lastTilt = tilt;
-  s.vy = p.v0 * (1 - p.sideLoss * n) * (isActive(s, 'high') ? ITEM.highBoost : 1) * (isActive(s, 'low') ? ITEM.lowBoost : 1); // 「高く跳べる」で初速アップ、「低い」(相手のアイテム・罠)でダウン       // 斜めほど低くなる
+  s.vy = p.v0 * (1 - p.sideLoss * n) * (skillActive(s, 'wind') ? 1 - (1 - WIND.upMul) * s.skill.power : 1) * (isActive(s, 'high') ? ITEM.highBoost : 1) * (isActive(s, 'low') ? ITEM.lowBoost : 1); // 「高く跳べる」で初速アップ、「低い」(相手のアイテム・罠)でダウン       // 斜めほど低くなる
   s.vx = tilt === 0 ? 0 : -tilt * p.sideSpeed * (isActive(s, 'high') ? ITEM.highSide : 1); // タップと反対向きへ。斜めほど横に速い(真下なら 0)
   s.onGround = false;
   s.ride = null;                            // ブロックの上から跳んだら、ブロックを離れる
@@ -382,7 +398,7 @@ export function step(s, p, tap) {
     if (s.vy < -p.maxFall) s.vy = -p.maxFall;
 
     // 横移動(空中は速度が一定。壁に当たったら横速度だけ止まる)
-    s.x += s.vx * STEP;
+    s.x += (s.vx + windNow(s)) * STEP;              // 強風中は、風の分だけ流される
     if (s.x < p.xMin) { s.x = p.xMin; s.vx = 0; }
     if (s.x > p.xMax) { s.x = p.xMax; s.vx = 0; }
 
