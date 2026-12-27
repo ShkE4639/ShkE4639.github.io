@@ -4,7 +4,7 @@
 // d.done が true になったら、最初から作り直す。
 
 import { WORLD } from './config.js';
-import { deriveParams, createState, step, sendItem, clashing, knock, CLASH } from './sim.js';
+import { deriveParams, createState, step, sendItem, sendSkill, clashing, knock, CLASH } from './sim.js';
 import { blockX } from './stage.js';
 import { createRival, stepRival } from './rival.js';
 import { LESSONS } from './lessons.js';
@@ -42,6 +42,9 @@ const SPECS = {
   rock:   { items: () => [item('block', 110)], opponent: 'copy' },
   rule:   { items: () => [item('high', 110), item('high', 330)] },
   clash:  { opponent: 'copy' },
+  orb:    { orbs: () => [{ x: X_ME, y: 110 }, { x: X_ME, y: 250 }, { x: X_ME, y: 390 }], opponent: 'copy' },
+  wind:   {},
+  shuriken: {},
   shadow: { opponent: 'shadow' },
 };
 
@@ -61,6 +64,7 @@ export function createDemo(values, kind) {
   if (!spec) return d;
   p.obstacles = spec.obstacles ? spec.obstacles(p) : [];     // この説明のためだけに置くブロック・アイテム
   p.items = spec.items ? spec.items(p) : [];
+  p.orbs = spec.orbs ? spec.orbs(p) : [];
   d.special = true;
   if (kind !== 'ride' && kind !== 'clash') d.s.x = X_ME;
   if (spec.opponent === 'bot') {
@@ -70,6 +74,7 @@ export function createDemo(values, kind) {
   } else if (spec.opponent === 'copy') {
     d.copy = createState();
     d.copy.x = X_OTHER;
+    d.copy.orbTaken = d.s.orbTaken;
     if (kind !== 'clash') d.copy.taken = d.s.taken;           // アイテムは、自分と相手で共有(先に取ったほうのもの)
     d.other = { s: d.copy, kind: 'rival' };
   } else if (spec.opponent === 'shadow') {
@@ -142,6 +147,21 @@ function specialStep(d) {
       case 'rock': // 自分は、アイテムを取るまでだけ跳ぶ。相手が岩にぶつかって、崩すところまで見せる
         tap = s.itemCount === 0 ? fallTap(s) : null;
         if (d.copy.crumbleCount >= 1 && ++d.hold > 50) d.done = true;
+        break;
+      case 'orb': // 玉を3つ取って必殺技 → 相手に強風がかかる。しばらく見せて終わり
+        tap = d.copySkill ? (d.hold++ > 150 ? null : fallTap(s)) : fallTap(s);
+        if (s.skillEvent && !d.copySkill) { d.copySkill = true; sendSkill('wind', d.copy, s.skillEvent); }
+        if (d.copySkill && d.hold > 200) d.done = true;
+        break;
+      case 'wind': // 自分が強風を受けて、真上へ跳び続ける(横へ流される)
+        if (!d.skillSent) { d.skillSent = true; sendSkill('wind', s, { n: 1, power: 1, steps: 2400 }); }
+        tap = fallTap(s);
+        if (s.jumps >= 9 && ++d.hold > 40) d.done = true;
+        break;
+      case 'shuriken': // 手裏剣を受けて、真上へ跳び続ける(当たると落ちる)
+        if (!d.skillSent) { d.skillSent = true; sendSkill('shuriken', s, { n: 1, power: 1, steps: 2400 }); }
+        tap = fallTap(s);
+        if (s.hitCount >= 2 && ++d.hold > 70) d.done = true;
         break;
       default: // high / bad / slow / rule: 落ちはじめに、真上へのタップ
         tap = fallTap(s);

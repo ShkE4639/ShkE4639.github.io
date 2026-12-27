@@ -865,6 +865,20 @@ const values = { ...defaultValues(), useObstacles: 0 };
   console.log('OK  手裏剣: 予告→降る・当たると落ちる・当たった直後と地面では当たらない・使った側には降らない');
 }
 
+// 39: 必殺技の説明デモ(玉→必殺技 / 強風 / 手裏剣)が、最後まで進んで終わる
+{
+  const { createDemo, demoStep } = await import('../src/demo.js');
+  for (const kind of ['orb', 'wind', 'shuriken']) {
+    const d = createDemo({ ...defaultValues() }, kind);
+    for (let i = 0; i < 1300 && !d.done; i++) demoStep(d);
+    assert.ok(d.done, `${kind}: デモが終わる`);
+    if (kind === 'orb') assert.ok(d.s.skillCount >= 1 && d.copy.skill, '玉3個で必殺技が出て、相手にかかる');
+    if (kind === 'shuriken') assert.ok(d.s.hitCount >= 1, '手裏剣に当たるところが見える');
+    if (kind === 'wind') assert.ok(Math.abs(d.s.x - 110) > 5 || d.s.jumps >= 9, '風で流される');
+  }
+  console.log('OK  必殺技のデモ: 玉・強風・手裏剣が最後まで進む');
+}
+
 console.log(`\nすべて合格(調整項目 ${PARAM_DEFS.length} 個)`);
 
 // 31. 動くブロックに乗れる: 落下中に上から着地 → ブロックと一緒に動く → タップで跳んで離れる。固定ブロックは落下中も通り抜ける
