@@ -38,7 +38,7 @@ const DESIGN={
 };
 
 function drawChar(c,o){
-  const {x,y,k,d,v,pose,tilt=0}=o, P=POSES[pose], D=DESIGN[d];
+  const {x,y,k,d,v,pose,tilt=0,gaze}=o, P=POSES[pose], D=DESIGN[d];
   const hair=D.hair[v];
   c.save();c.translate(x,y);c.rotate(tilt);c.scale(k*P.sx,k*P.sy);
   const hipY=-20, shY=-34, hx=0, headY=-48;
@@ -129,27 +129,29 @@ function drawChar(c,o){
   }
   ell(c,0,headY,15,14.5,SK);
   // 顔
-  const ey=headY+1.5;
+  // 視線: 動く向きへ、顔ぜんたい(目の位置)と黒目を寄せる。gx=-1(左)〜1(右) gy=-1(上)〜1(下)
+  const gx=gaze?gaze.x:0, gy=gaze?gaze.y:0, fx=gx*3.2, fy=gy*2.6;
+  const ey=headY+1.5+fy;
   if(d!==3&&d!==4){
-    if(P.eyes==='happy'){for(const s of [-1,1]){c.strokeStyle=LINE;c.lineWidth=1.8;c.beginPath();c.arc(s*5.8,ey+1,2.8,Math.PI*1.1,Math.PI*1.9);c.stroke();}}
-    else {const r=P.eyes==='wide'?3.6:3.0;for(const s of [-1,1]){ell(c,s*5.8,ey,2.6,r,LINE);ell(c,s*5.8-0.7,ey-1.2,0.9,0.9,'#fff');}}
+    if(P.eyes==='happy'){for(const s of [-1,1]){c.strokeStyle=LINE;c.lineWidth=1.8;c.beginPath();c.arc(s*5.8+fx,ey+1,2.8,Math.PI*1.1,Math.PI*1.9);c.stroke();}}
+    else {const r=P.eyes==='wide'?3.6:3.0;for(const s of [-1,1]){ell(c,s*5.8+fx+gx*0.7,ey+gy*0.6,2.6,r,LINE);ell(c,s*5.8+fx+gx*0.7-0.7,ey+gy*0.6-1.2,0.9,0.9,'#fff');}}
   }
   if(d===3){ // ゴーグル(目の上)
     c.strokeStyle='#2c3340';c.lineWidth=2.4;c.beginPath();c.moveTo(-15,ey);c.lineTo(15,ey);c.stroke();
-    for(const s of [-1,1]){ell(c,s*6.2,ey,6.2,6.2,'#2c3340');ell(c,s*6.2,ey,4.6,4.6,'#8fd8ee');
-      if(P.eyes==='happy'){c.strokeStyle=LINE;c.lineWidth=1.6;c.beginPath();c.arc(s*6.2,ey+1,2.4,Math.PI*1.1,Math.PI*1.9);c.stroke();}
-      else{ell(c,s*6.2,ey,P.eyes==='wide'?2.6:2.1,P.eyes==='wide'?3:2.5,LINE);ell(c,s*6.2-0.8,ey-1,0.8,0.8,'#fff');}
-      ell(c,s*6.2+1.5,ey-2,1.4,1,'rgba(255,255,255,.7)');}
+    for(const s of [-1,1]){ell(c,s*6.2+fx,ey,6.2,6.2,'#2c3340');ell(c,s*6.2+fx,ey,4.6,4.6,'#8fd8ee');
+      if(P.eyes==='happy'){c.strokeStyle=LINE;c.lineWidth=1.6;c.beginPath();c.arc(s*6.2+fx,ey+1,2.4,Math.PI*1.1,Math.PI*1.9);c.stroke();}
+      else{ell(c,s*6.2+fx+gx*0.9,ey+gy*0.7,P.eyes==='wide'?2.6:2.1,P.eyes==='wide'?3:2.5,LINE);ell(c,s*6.2+fx+gx*0.9-0.8,ey+gy*0.7-1,0.8,0.8,'#fff');}
+      ell(c,s*6.2+fx+1.5,ey-2,1.4,1,'rgba(255,255,255,.7)');}
   }
   if(d===4){ // つり目: 半円の白目を外側が上がるよう傾け、黒目を入れる。口元はマスク
     for(const s of [-1,1]){
-      c.save();c.translate(s*6.4,ey-1.2);c.rotate(-s*0.34);
+      c.save();c.translate(s*6.4+fx,ey-1.2);c.rotate(-s*0.34);
       const w=5.6,h=(P.eyes==='wide'?5.4:4.6);
       if(P.eyes==='happy'){ c.strokeStyle=LINE;c.lineWidth=2;c.lineCap='round';c.beginPath();c.moveTo(-w,0.6);c.quadraticCurveTo(0,-3.4,w,0.6);c.stroke(); }
       else {
         c.beginPath();c.moveTo(-w,0);c.ellipse(0,0,w,h,0,0,Math.PI);c.closePath();
         c.fillStyle='#fff';c.fill();
-        c.save();c.clip();ell(c,-s*0.2,h*0.42,2.7,3.1,'#1a1626');ell(c,-s*0.2-0.9,h*0.42-1.1,0.9,0.9,'#fff');c.restore();
+        c.save();c.clip();ell(c,-s*0.2+gx*1.6,h*0.42+gy*1.0,2.7,3.1,'#1a1626');ell(c,-s*0.2+gx*1.6-0.9,h*0.42+gy*1.0-1.1,0.9,0.9,'#fff');c.restore();
         c.strokeStyle=LINE;c.lineWidth=1.9;c.lineCap='round';c.beginPath();c.moveTo(-w-0.6,0);c.lineTo(w+0.6,0);c.stroke();
       }
       c.restore();
@@ -233,10 +235,10 @@ export function imageSkin(urls, opt = {}) {
 
 // ---- コードで描くスキン ----
 const procedural = (design) => ({
-  draw(c, { x, y, pose, tilt, look, outline }) {
+  draw(c, { x, y, pose, tilt, look, outline, gaze }) {
     c.save();
     if (outline) { c.shadowColor = 'rgba(255,255,255,0.85)'; c.shadowBlur = 2.5; }
-    drawChar(c, { x, y, k: 0.94, d: DESIGN_NO[design], v: look, pose, tilt });
+    drawChar(c, { x, y, k: 0.94, d: DESIGN_NO[design], v: look, pose, tilt, gaze });
     c.restore();
   },
 });
@@ -257,8 +259,17 @@ export function poseOf(s, now) {
   return s.vy > 0 ? 'rise' : 'fall';
 }
 
-// 体の傾き(ラジアン): 横へ動いている向きへ、少し傾ける
+// 体の傾き(ラジアン): 横へ動いている向きへ傾ける。TILT_MAX が大きいほど、大きく傾く(0.28で約16度 → 0.55で約31度)
+const TILT_MAX = 0.55;
 export function tiltOf(s, p) {
   if (s.onGround || !p.sideSpeed) return 0;
-  return Math.max(-1, Math.min(1, s.vx / p.sideSpeed)) * 0.28;
+  return Math.max(-1, Math.min(1, s.vx / p.sideSpeed)) * TILT_MAX;
+}
+
+// 視線(動く向き): 上へ跳ぶときは上、斜めに跳ぶときは斜め、落ちているときは、進む向きのまま少し下。地面では正面。
+//   x: -1(左)〜1(右)  y: -1(上)〜1(下)
+export function gazeOf(s, p) {
+  if (s.onGround) return { x: 0, y: 0 };
+  const x = p.sideSpeed ? Math.max(-1, Math.min(1, s.vx / p.sideSpeed)) : 0;
+  return { x, y: s.vy > 0 ? -1 : 0.35 };
 }

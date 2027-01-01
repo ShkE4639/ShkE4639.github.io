@@ -9,7 +9,7 @@ import { createAssist, updateAssist, ASSIST, MSG_LAND } from '../src/assist.js';
 import { createDemo, demoStep, TUTORIAL } from '../src/demo.js';
 import { createShadow, stepShadow } from '../src/shadow.js';
 import { createWatcher, collectEvents } from '../src/sfxevents.js';
-import { getSkin, poseOf, tiltOf, CUSTOM, DESIGN_OF, LOOK_NAMES } from '../src/characters.js';
+import { getSkin, poseOf, tiltOf, gazeOf, CUSTOM, DESIGN_OF, LOOK_NAMES } from '../src/characters.js';
 import { createRival, stepRival, compareRun, createBot, botTap, LEVELS } from '../src/rival.js';
 
 const TAP = { x: 180, y: 400 }; // キャラの真下(キャラの初期位置は x=180)
@@ -719,7 +719,7 @@ const values = { ...defaultValues(), useObstacles: 0 };
     assert.equal(typeof sk.draw, 'function');
     // 描画が最後まで動く(キャンバスの代わりに、何を呼ばれても受け流す物を渡す)
     const ctx = new Proxy(function () {}, { get: (_, k) => (k === 'canvas' ? {} : ctx), set: () => true, apply: () => ctx });
-    for (const pose of ['stand', 'rise', 'fall', 'land']) for (let v = 0; v < 3; v++) sk.draw(ctx, { x: 0, y: 0, pose, tilt: 0.1, look: v, outline: who === 'rival' });
+    for (const pose of ['stand', 'rise', 'fall', 'land']) for (let v = 0; v < 3; v++) sk.draw(ctx, { x: 0, y: 0, pose, tilt: 0.1, look: v, outline: who === 'rival', gaze: { x: 1, y: -1 } });
   }
   const g = { onGround: true, vy: 0, vx: 0 };
   assert.equal(poseOf(g, 0), 'stand');
@@ -729,7 +729,11 @@ const values = { ...defaultValues(), useObstacles: 0 };
   m.onGround = true; assert.equal(poseOf(m, 10), 'land'); assert.equal(poseOf(m, 1000), 'stand');
   const p = deriveParams(defaultValues());
   assert.equal(tiltOf({ onGround: true, vx: 999 }, p), 0);
-  assert.ok(Math.abs(tiltOf({ onGround: false, vx: 9999 }, p)) <= 0.28 + 1e-9);
+  assert.ok(Math.abs(tiltOf({ onGround: false, vx: 9999 }, p)) <= 0.55 + 1e-9);
+  assert.ok(Math.abs(tiltOf({ onGround: false, vx: p.sideSpeed }, p)) > 0.4, '斜めのときは大きく傾く');
+  assert.deepEqual(gazeOf({ onGround: true, vx: 100, vy: 0 }, p), { x: 0, y: 0 }, '地面では正面');
+  assert.equal(gazeOf({ onGround: false, vx: 0, vy: 300 }, p).y, -1, '上へ跳ぶときは上を見る');
+  assert.ok(gazeOf({ onGround: false, vx: p.sideSpeed, vy: 300 }, p).x === 1 && gazeOf({ onGround: false, vx: -p.sideSpeed, vy: 300 }, p).x === -1, '斜めのときは、その向きを見る');
   assert.equal(LOOK_NAMES.length, 3);
   for (const key of ['myLook', 'rivalLook']) {
     assert.ok(PARAM_DEFS.find((d) => d.key === key), key + ' が調整項目にある');

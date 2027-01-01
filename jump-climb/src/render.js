@@ -5,7 +5,7 @@ import { WORLD, STEP } from './config.js';
 import { elapsedSeconds, isActive, INTERFERE, ORB, skillActive, windNow, WIND, SHURIKEN } from './sim.js';
 import { blockX } from './stage.js';
 import { LESSONS } from './lessons.js';
-import { getSkin, poseOf, tiltOf } from './characters.js';
+import { getSkin, poseOf, tiltOf, gazeOf } from './characters.js';
 import { OPPONENTS } from './config.js';
 
 const W = WORLD.width;
@@ -361,7 +361,7 @@ export function createRenderer(canvas) {
     const isShadow = o.kind === 'shadow';
     ctx.globalAlpha = isShadow ? 0.42 : 0.92;
     getSkin(isShadow ? 'player' : 'rival').draw(ctx, {
-      x: hx, y, pose: poseOf(sh, now), tilt: tiltOf(sh, curP), look: isShadow ? looks.me : looks.rival, outline: !isShadow,
+      x: hx, y, pose: poseOf(sh, now), tilt: tiltOf(sh, curP), gaze: gazeOf(sh, curP), look: isShadow ? looks.me : looks.rival, outline: !isShadow,
     });
     ctx.globalAlpha = 1;
     if (isShadow) {
@@ -490,7 +490,7 @@ export function createRenderer(canvas) {
     ctx.beginPath(); ctx.ellipse(px, sy(py) + 1, 22, 6, 0, 0, Math.PI * 2); ctx.fill();
     if (isActive(state, 'pass')) ctx.globalAlpha = 0.55;     // すり抜け中は半透明
     if (state.step < state.hitCool && Math.floor(state.step / 4) % 2 === 0) ctx.globalAlpha = 0.4; // 手裏剣に当たった直後は点滅
-    getSkin('player').draw(ctx, { x: px, y: sy(py), pose: poseOf(state, performance.now()), tilt: tiltOf(state, p), look: looks.me });
+    getSkin('player').draw(ctx, { x: px, y: sy(py), pose: poseOf(state, performance.now()), tilt: tiltOf(state, p), gaze: gazeOf(state, p), look: looks.me });
     ctx.globalAlpha = 1;
     drawEffectLook(state, px, sy(py), 1, false);                  // 高く跳べる=黄色い枠 / ジャンプが低い=赤い点線の枠
 
