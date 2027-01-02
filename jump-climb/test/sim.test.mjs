@@ -9,7 +9,7 @@ import { createAssist, updateAssist, ASSIST, MSG_LAND } from '../src/assist.js';
 import { createDemo, demoStep, TUTORIAL } from '../src/demo.js';
 import { createShadow, stepShadow } from '../src/shadow.js';
 import { createWatcher, collectEvents } from '../src/sfxevents.js';
-import { getSkin, poseOf, tiltOf, gazeOf, CUSTOM, DESIGN_OF, LOOK_NAMES } from '../src/characters.js';
+import { getSkin, poseOf, tiltOf, gazeOf, CUSTOM, CHARACTERS, RANDOM_CHOICE, charName, resolveRival, drawPortrait } from '../src/characters.js';
 import { createRival, stepRival, compareRun, createBot, botTap, LEVELS } from '../src/rival.js';
 
 const TAP = { x: 180, y: 400 }; // キャラの真下(キャラの初期位置は x=180)
@@ -710,16 +710,24 @@ const values = { ...defaultValues(), useObstacles: 0 };
 }
 
 
-// 33: キャラの見た目(スキン)
+// 33: キャラの見た目(スキン)と、キャラの選択
 {
-  assert.equal(DESIGN_OF.player, 'traveler'); assert.equal(DESIGN_OF.rival, 'ninja');
+  assert.equal(CHARACTERS.length, 4); assert.deepEqual(CHARACTERS.map((c) => c.name), ['旅人', '忍者', 'お姫様', 'ロボット']);
+  assert.equal(RANDOM_CHOICE, 4); assert.equal(charName(4), '？(ランダム)'); assert.equal(charName(2), 'お姫様');
   assert.equal(CUSTOM.player, null); assert.equal(CUSTOM.rival, null);
-  for (const who of ['player', 'rival']) {
-    const sk = getSkin(who);
+  for (let i = 0; i < CHARACTERS.length; i++) {
+    const sk = getSkin('player', i);
     assert.equal(typeof sk.draw, 'function');
     // 描画が最後まで動く(キャンバスの代わりに、何を呼ばれても受け流す物を渡す)
     const ctx = new Proxy(function () {}, { get: (_, k) => (k === 'canvas' ? {} : ctx), set: () => true, apply: () => ctx });
-    for (const pose of ['stand', 'rise', 'fall', 'land']) for (let v = 0; v < 3; v++) sk.draw(ctx, { x: 0, y: 0, pose, tilt: 0.1, look: v, outline: who === 'rival', gaze: { x: 1, y: -1 } });
+    for (const pose of ['stand', 'rise', 'fall', 'land']) sk.draw(ctx, { x: 0, y: 0, pose, tilt: 0.1, outline: i === 1, gaze: { x: 1, y: -1 } });
+    drawPortrait(ctx, i, 30, 90, 1.5);
+    assert.ok(['wind', 'shuriken'].includes(CHARACTERS[i].skill));
+  }
+  // 相手が「？」のときは、自分以外から選ぶ。そうでなければ、選んだとおり
+  for (let mine = 0; mine < 4; mine++) {
+    for (const r of [0, 0.3, 0.6, 0.999]) assert.notEqual(resolveRival(RANDOM_CHOICE, mine, () => r), mine, '自分と同じにならない');
+    assert.equal(resolveRival(mine, (mine + 1) % 4, () => 0.5), mine);
   }
   const g = { onGround: true, vy: 0, vx: 0 };
   assert.equal(poseOf(g, 0), 'stand');
@@ -734,13 +742,13 @@ const values = { ...defaultValues(), useObstacles: 0 };
   assert.deepEqual(gazeOf({ onGround: true, vx: 100, vy: 0 }, p), { x: 0, y: 0 }, '地面では正面');
   assert.equal(gazeOf({ onGround: false, vx: 0, vy: 300 }, p).y, -1, '上へ跳ぶときは上を見る');
   assert.ok(gazeOf({ onGround: false, vx: p.sideSpeed, vy: 300 }, p).x === 1 && gazeOf({ onGround: false, vx: -p.sideSpeed, vy: 300 }, p).x === -1, '斜めのときは、その向きを見る');
-  assert.equal(LOOK_NAMES.length, 3);
-  for (const key of ['myLook', 'rivalLook']) {
+  for (const key of ['myChar', 'rivalChar']) {
     assert.ok(PARAM_DEFS.find((d) => d.key === key), key + ' が調整項目にある');
     assert.ok(DISPLAY_KEYS.includes(key));
-    assert.equal(gameplayKey({ ...defaultValues(), [key]: 0 }), gameplayKey({ ...defaultValues(), [key]: 2 }), '見た目はベストの鍵に影響しない');
+    assert.equal(gameplayKey({ ...defaultValues(), [key]: 0 }), gameplayKey({ ...defaultValues(), [key]: 3 }), 'キャラはベストの鍵に影響しない');
   }
-  console.log('OK  キャラの見た目: スキンが描ける・姿の切り替え・傾き・見た目はベストに影響しない');
+  assert.equal(defaultValues().myChar, 0); assert.equal(defaultValues().rivalChar, 1);
+  console.log('OK  キャラ: 4人の見た目が描ける・相手「？」は自分以外・姿の切り替え・傾き・視線・ベストに影響しない');
 }
 
 // 34: 「高く跳べる」中は、1回の跳びの横移動が普段と同じくらい(壁に当たりすぎない)

@@ -16,7 +16,7 @@ import { STAGE_VERSION } from './stage.js';
 import { deriveParams, createState, step, elapsedSeconds, sendItem, sendSkill, clashing, knock, CLASH } from './sim.js';
 import { createInput } from './input.js';
 import { createRecorder, recordTap } from './recorder.js';
-import { createRenderer, BUTTONS } from './render.js';
+import { createRenderer, BUTTONS, cardRect } from './render.js';
 import { createDemo, demoStep } from './demo.js';
 import { LESSONS } from './lessons.js';
 import { createAssist, updateAssist } from './assist.js';
@@ -25,6 +25,7 @@ import { createRival, stepRival, compareRun } from './rival.js';
 import { createAudio } from './audio.js';
 import { createWatcher, collectEvents } from './sfxevents.js';
 import { createPanel } from './panel.js';
+import { CHARACTERS, SKILL_NAME, resolveRival } from './characters.js';
 import { loadJSON, saveJSON, removeByPrefix } from './storage.js';
 
 const KEY_PARAMS = 'jc.params.v1';
@@ -69,7 +70,14 @@ let lost = false;   // ライバルが先にゴールして、終わった
 let finishedAt = 0;
 let paused = false;
 
+// いま使っているキャラ(番号)。相手が「？」のときは、走るたびに自分以外から決める(sim とは関係のない、見た目と必殺技だけの話)
+let chars = { me: 0, rival: 1 };
+function pickChars() {
+  chars = { me: values.myChar, rival: resolveRival(values.rivalChar, values.myChar, Math.random) };
+}
+
 function newRun() {
+  pickChars();
   const practice = mode === 'practice';
   // 障害物があるのはバトルだけ(タイムアタック・練習は障害物なし)
   p = deriveParams({
@@ -178,9 +186,8 @@ function relayItems() {
 }
 
 // 光る玉と必殺技の知らせ。玉を取った → 音 / 必殺技が出た → 相手に渡す + 画面に一言
-//   必殺技は、自分=旅人の「強風」、ライバル=忍者の「手裏剣」(効果の中身は、これから作る)
-const SKILL_KIND = { me: 'wind', rival: 'shuriken' };
-const SKILL_NAME = { wind: '強風', shuriken: '手裏剣' };
+//   必殺技は、キャラごとに決まっている(characters.js の CHARACTERS)
+const skillOf = (who) => CHARACTERS[who === 'me' ? chars.me : chars.rival].skill;   // そのキャラの必殺技
 function relayOrbs() {
   const pairs = [['me', state, other.run.s], ['rival', other.run.s, state]];
   for (const [who, from, to] of pairs) {
@@ -195,7 +202,7 @@ function relayOrbs() {
     const ev = from.skillEvent;
     if (!ev || ev.n === seenSkill[who]) continue;
     seenSkill[who] = ev.n;
-    const kind = SKILL_KIND[who];
+    const kind = skillOf(who);
     sendSkill(kind, to, ev);
     const sec = (ev.steps / 60).toFixed(1);
     notice = { text: who === 'me' ? `必殺技「${SKILL_NAME[kind]}」! (${sec}秒)` : `ライバルの必殺技「${SKILL_NAME[kind]}」! (${sec}秒)`, until: performance.now() + 2600, bad: who === 'rival' };
@@ -314,7 +321,8 @@ function frame(now) {
   if (result) result.canRetry = performance.now() - finishedAt > RETRY_DELAY_MS;
   renderer.draw({
     state: inDemo ? demo.s : state, p: inDemo ? demo.p : p, alpha: acc / STEP, frameDt, result: inDemo ? null : result,
-    overlay: mode === 'title' ? { type: 'title', practiced, opponent: values.opponent, stage: values.stage }
+    overlay: mode === 'title' ? { type: 'title', practiced, opponent: values.opponent, stage: values.stage, me: values.myChar, rival: values.rivalChar }
+      : mode === 'select' ? { type: 'select', me: values.myChar, rival: values.rivalChar }
       : mode === 'menu' ? { type: 'menu', practiced }
       : mode === 'tutorial' ? { type: 'tutorial', lesson, step: tutStep } : null,
     assist: inDemo ? demo.assist : assist,
@@ -323,7 +331,7 @@ function frame(now) {
     notice: !inDemo && notice && performance.now() < notice.until ? notice : null,
     minimap: !inDemo && mode === 'play' && values.opponent >= 1,   // 相手がいるときだけ
     // 相手がいる説明では、自分と相手の真ん中あたりを映す(相手が下の説明の裏に隠れないように)
-    looks: { me: values.myLook, rival: values.rivalLook },
+    chars: chars,
     camFocus: inDemo && demo.other ? demo.s.y - Math.max(-90, Math.min(90, (demo.s.y - demo.other.s.y) / 2)) : null,
     other: inDemo ? demo.other : (other && other.run.active ? { s: other.run.s, kind: other.kind } : null),
     showZones: values.showZones === 1,
@@ -405,12 +413,23 @@ canvas.addEventListener('pointerdown', (e) => {
       panel.setValue('stage', values.stage);
       saveJSON(KEY_PARAMS, values);
     }
+    else if (hit(BUTTONS.chara)) { mode = 'select'; }
     else if (hit(BUTTONS.opponent)) {            // 相手を順に切り替える(なし→影→ライバル弱→普通→強→なし)
       const next = (values.opponent + 1) % OPPONENTS.length;
       values.opponent = next;
       panel.setValue('opponent', next);          // 調整パネルの表示も合わせる
       saveJSON(KEY_PARAMS, values);
     }
+  } else if (mode === 'select') {
+    for (let row = 0; row < 2; row++) {
+      const n = row === 0 ? CHARACTERS.length : CHARACTERS.length + 1;     // 相手の段には「？」もある
+      for (let i = 0; i < n; i++) {
+        if (!hit(cardRect(row, i))) continue;
+        const key = row === 0 ? 'myChar' : 'rivalChar';
+        values[key] = i; panel.setValue(key, i); saveJSON(KEY_PARAMS, values);
+      }
+    }
+    if (hit(BUTTONS.selectDone)) { pickChars(); mode = 'title'; }
   } else if (mode === 'menu') {
     if (hit(BUTTONS.menuBasic)) startTutorial('basic');
     else if (hit(BUTTONS.menuTA)) startTutorial('timeattack');

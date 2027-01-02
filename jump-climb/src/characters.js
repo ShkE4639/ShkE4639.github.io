@@ -1,16 +1,32 @@
 // characters.js — キャラクターの見た目(自分・相手)。
 //
-// 見た目は「スキン」で決まります。スキンは、コードで描くもの(下の drawChar。4つのデザイン×男・女・動物耳)と、
-// 自分で用意した画像(imageSkin)のどちらでも使えます。当たり判定(32px四方)は、見た目に関係なく変わりません。
+// キャラは4人(旅人・忍者・お姫様・ロボット)。タイトルの「キャラ」で、自分と相手を選ぶ(相手は「？」=毎回ランダム)。
+// 見た目は「スキン」で決まります。スキンは、コードで描くものと、自分で用意した画像(imageSkin)のどちらでも使えます。
+// 当たり判定(32px四方)は、見た目に関係なく変わりません。
 //
 // ★ 見た目の変え方
-//   1. デザインを変える: 下の DESIGN_OF の 'player' / 'rival' を、'explorer'(探検家) 'traveler'(旅人) 'engineer'(エンジニア) 'ninja'(忍者) のどれかにする。
-//      男・女・動物耳は、調整パネルの「じぶんの見た目」「相手の見た目」で切り替えられる。
-//   2. 自分の絵にする: assets/ に画像を置いて、下の CUSTOM のコメントを外し、ファイル名を書く(README の「キャラの絵を変える」を参照)。
-//      画像は、立ち・上昇・落下・着地の4枚(なければ「立ち」の1枚でもよい)。足元が画像の下の中央に来るようにする。
+//   ・キャラを足す・変える: 下の CHARACTERS に1行足し、skinOf の中に描き方を書く。
+//   ・自分の絵にする: assets/ に画像を置いて、下の CUSTOM のコメントを外し、ファイル名を書く(README の「キャラの絵を変える」を参照)。
+//     画像は、立ち・上昇・落下・着地の4枚(なければ「立ち」の1枚でもよい)。足元が画像の下の中央に来るようにする。
+//
+// ※ 探検家・エンジニア・女の子・動物耳のデザインは、いまは使っていない(drawChar の中に残してある)。
 
-export const DESIGN_OF = { player: 'traveler', rival: 'ninja' };
-export const LOOK_NAMES = ['男の子', '女の子', '動物耳'];
+// 選べるキャラ。skill=そのキャラの必殺技(wind=強風 / shuriken=手裏剣)。※お姫様とロボットの必殺技は、仮に借りているだけ(あとで決める)
+export const CHARACTERS = [
+  { id: 'traveler', name: '旅人', skill: 'wind' },
+  { id: 'ninja', name: '忍者', skill: 'shuriken' },
+  { id: 'princess', name: 'お姫様', skill: 'wind' },
+  { id: 'robot', name: 'ロボット', skill: 'shuriken' },
+];
+export const SKILL_NAME = { wind: '強風', shuriken: '手裏剣' };
+export const RANDOM_CHOICE = CHARACTERS.length;   // 相手の選択肢「？」(番号)。選ぶと、走るたびに自分以外からランダムに決まる
+export const charName = (i) => (i === RANDOM_CHOICE ? '？(ランダム)' : CHARACTERS[i].name);
+// 相手の選択(0〜4)を、実際のキャラ番号にする。「？」のときは、自分以外から rnd() で選ぶ(rnd は 0〜1 の乱数)
+export function resolveRival(choice, mine, rnd) {
+  if (choice !== RANDOM_CHOICE) return choice;
+  const others = CHARACTERS.map((_, i) => i).filter((i) => i !== mine);
+  return others[Math.min(others.length - 1, Math.floor(rnd() * others.length))];
+}
 
 // 自分の絵を使うとき: imageSkin({ stand: 'assets/me-stand.png', rise: ..., fall: ..., land: ... }, { height: 60 })
 // 使わないスキンは null のまま。(画像の向きは、右向き・正面のどちらでもよい。傾きは、コード側でつける)
@@ -233,18 +249,142 @@ export function imageSkin(urls, opt = {}) {
   };
 }
 
-// ---- コードで描くスキン ----
-const procedural = (design) => ({
-  draw(c, { x, y, pose, tilt, look, outline, gaze }) {
-    c.save();
-    if (outline) { c.shadowColor = 'rgba(255,255,255,0.85)'; c.shadowBlur = 2.5; }
-    drawChar(c, { x, y, k: 0.94, d: DESIGN_NO[design], v: look, pose, tilt, gaze });
-    c.restore();
-  },
-});
+// ---- お姫様(長い髪・王冠・青緑のドレス) ----
+const PRINCESS = { hair: '#7a4a2e', hi: '#a06a44', dress: '#3aa6a0', dress2: '#f4ecd8', trim: '#e6c25a', gem: '#5ab4ff', crown: 'crown', eye: '#3a2a44' };
+function drawPrincess(c, o) {
+  const { x, y, k, pose, tilt = 0, gaze } = o, P = POSES[pose], V = PRINCESS;
+  const gx = gaze ? gaze.x : 0, gy = gaze ? gaze.y : 0, fx = gx * 3.2, fy = gy * 2.6;
+  c.save(); c.translate(x, y); c.rotate(tilt); c.scale(k * P.sx, k * P.sy);
+  const hipY = -20, shY = -34, headY = -48, fl = P.scarf * 0.33;
+  if (V.cape) { c.save(); c.translate(0, shY); c.rotate(-P.scarf * 0.22); poly(c, [[-8, 0], [8, 0], [13, 27], [0, 31], [-13, 27]], V.cape); c.restore(); }
+  // うしろ髪(長い髪。ポーズで流れる)
+  c.save(); c.translate(0, headY - 2); c.rotate(-fl);
+  c.fillStyle = V.hair; c.beginPath(); c.moveTo(-14.5, 0); c.bezierCurveTo(-21, 14, -20, 33, -13, 46); c.quadraticCurveTo(0, 52, 13, 46); c.bezierCurveTo(20, 33, 21, 14, 14.5, 0); c.closePath(); c.fill();
+  c.strokeStyle = V.hi; c.lineWidth = 1.3; c.lineCap = 'round';
+  for (const s of [-1, 1]) { c.beginPath(); c.moveTo(s * 9, 6); c.quadraticCurveTo(s * 14, 26, s * 8, 44); c.stroke(); }
+  c.restore();
+  // 足(ドレスの下)
+  for (const s of [-1, 1]) {
+    const ex = s * (4 + P.spread * 0.7), ey = -1 - P.lift;
+    limb(c, s * 3.5, hipY, ex, ey, 4.6, '#f3ddc6');
+    ell(c, ex + s * 1.2, ey, 4.6, 2.9, V.dress2 === '#e6c25a' ? '#e6c25a' : '#5a3a40');
+  }
+  // スカート
+  const hemY = -5 - P.lift * 0.6, flare = 15 + (pose === 'fall' ? 5 : 0) + (pose === 'land' ? 3 : 0) - (pose === 'rise' ? 2 : 0);
+  c.fillStyle = V.dress; c.beginPath(); c.moveTo(-8, -24); c.lineTo(8, -24);
+  c.quadraticCurveTo(flare * 0.95, (-24 + hemY) / 2, flare, hemY);
+  c.quadraticCurveTo(flare / 2, hemY + 4.5, 0, hemY + 2); c.quadraticCurveTo(-flare / 2, hemY + 4.5, -flare, hemY);
+  c.quadraticCurveTo(-flare * 0.95, (-24 + hemY) / 2, -8, -24); c.closePath(); c.fill();
+  poly(c, [[-3.4, -23], [3.4, -23], [flare * 0.42, hemY + 1], [-flare * 0.42, hemY + 1]], V.dress2);
+  c.strokeStyle = V.trim; c.lineWidth = 1.6; c.beginPath(); c.moveTo(-flare + 0.6, hemY - 0.3); c.quadraticCurveTo(-flare / 2, hemY + 3.6, 0, hemY + 1.6); c.quadraticCurveTo(flare / 2, hemY + 3.6, flare - 0.6, hemY - 0.3); c.stroke();
+  // 胴(ボディス)
+  c.fillStyle = V.dress; c.beginPath(); c.roundRect(-8, shY, 16, 14, 4); c.fill();
+  c.fillStyle = V.dress2; c.beginPath(); c.moveTo(-5, shY); c.lineTo(5, shY); c.lineTo(0, shY + 5); c.closePath(); c.fill();
+  c.fillStyle = V.trim; c.fillRect(-8, -24.6, 16, 3.2); ell(c, 0, -23, 2.2, 2.2, V.gem);
+  // 腕(ふくらんだ袖)
+  for (const s of [-1, 1]) {
+    const a = P.a, L = 12, sx = s * 8, sy = shY + 2;
+    const ex = sx + s * Math.sin(a) * L, ey = sy + Math.cos(a) * L;
+    limb(c, sx, sy, ex, ey, 4.4, '#f3ddc6');
+    limb(c, sx, sy, sx + (ex - sx) * 0.35, sy + (ey - sy) * 0.35, 6.6, V.dress2);
+    ell(c, ex, ey, 2.9, 2.9, '#f3ddc6');
+  }
+  // 頭
+  ell(c, 0, headY, 14.2, 13.4, '#f6d8bc');
+  const ey = headY + 2 + fy;
+  if (P.eyes === 'happy') for (const s of [-1, 1]) { c.strokeStyle = V.eye; c.lineWidth = 1.7; c.beginPath(); c.arc(s * 5.6 + fx, ey + 1, 2.7, Math.PI * 1.1, Math.PI * 1.9); c.stroke(); }
+  else for (const s of [-1, 1]) {
+    const r = P.eyes === 'wide' ? 3.7 : 3.2;
+    ell(c, s * 5.6 + fx + gx * 0.6, ey + gy * 0.5, 2.6, r, V.eye); ell(c, s * 5.6 + fx + gx * 0.6 - 0.7, ey + gy * 0.5 - 1.2, 1, 1, '#fff');
+    limb(c, s * 5.6 + fx + s * 2.2, ey - r + 0.4, s * 5.6 + fx + s * 4.2, ey - r - 0.8, 1.3, V.eye);
+  }
+  ell(c, -9, headY + 7, 2.6, 1.5, 'rgba(240,120,130,.38)'); ell(c, 9, headY + 7, 2.6, 1.5, 'rgba(240,120,130,.38)');
+  if (P.mouth === 'o') ell(c, 0, headY + 8.6, 2, 2.6, '#8a3a4a'); else { c.strokeStyle = '#8a3a4a'; c.lineWidth = 1.4; c.beginPath(); c.arc(0, headY + 6.4, 2.6, 0.15 * Math.PI, 0.85 * Math.PI); c.stroke(); }
+  // 前髪・横髪
+  c.fillStyle = V.hair;
+  c.beginPath(); c.moveTo(-15, headY + 2); c.bezierCurveTo(-17, headY - 19, 17, headY - 19, 15, headY + 2); c.lineTo(10, headY - 4); c.quadraticCurveTo(4, headY - 9, -1, headY - 4); c.quadraticCurveTo(-8, headY - 8, -15, headY + 2); c.closePath(); c.fill();
+  poly(c, [[-15, headY - 2], [-16.5, headY + 15], [-11.5, headY + 17], [-11, headY - 1]], V.hair);
+  poly(c, [[15, headY - 2], [16.5, headY + 15], [11.5, headY + 17], [11, headY - 1]], V.hair);
+  // ティアラ・王冠
+  if (V.crown === 'crown') { poly(c, [[-8, headY - 11], [-8, headY - 19], [-4, headY - 14], [0, headY - 21], [4, headY - 14], [8, headY - 19], [8, headY - 11]], V.trim, '#b8902e'); ell(c, 0, headY - 16, 1.6, 1.6, V.gem); }
+  else { c.strokeStyle = V.trim; c.lineWidth = 2; c.beginPath(); c.arc(0, headY - 3, 13.2, Math.PI * 1.22, Math.PI * 1.78); c.stroke(); poly(c, [[-2.4, headY - 15.6], [2.4, headY - 15.6], [0, headY - 21]], V.trim); ell(c, 0, headY - 16.2, 1.7, 1.7, V.gem); }
+  c.restore();
+}
 
-export function getSkin(who) {
-  return CUSTOM[who] || procedural(DESIGN_OF[who]);
+
+// ---- ロボット(ばね足のジャンプロボ) ----
+const ROBOT = { body: '#4f86c6', metal: '#cfd8e3', dark: '#56657a', head: '#cfd8e3', glow: '#ffd84a' };
+function spring(c, x1, y1, x2, y2, coils, w, col) {
+  const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
+  c.strokeStyle = col; c.lineWidth = w; c.lineCap = 'round'; c.lineJoin = 'round'; c.beginPath(); c.moveTo(x1, y1);
+  for (let i = 1; i <= coils * 2; i++) { const t = i / (coils * 2 + 1), sgn = i % 2 ? 1 : -1; c.lineTo(x1 + dx * t + nx * 4.2 * sgn, y1 + dy * t + ny * 4.2 * sgn); }
+  c.lineTo(x2, y2); c.stroke();
+}
+function drawRobot(c, o) {
+  const { x, y, k, pose, tilt = 0, gaze } = o, P = POSES[pose], R = ROBOT;
+  const gx = gaze ? gaze.x : 0, gy = gaze ? gaze.y : 0, fx = gx * 3, fy = gy * 2.4;
+  c.save(); c.translate(x, y); c.rotate(tilt); c.scale(k * P.sx, k * P.sy);
+  const hipY = -20, shY = -34, headY = -48;
+  // 足
+  for (const s of [-1, 1]) {
+    const ex = s * (4 + P.spread), ey = -1 - P.lift;
+    spring(c, s * 4, hipY + 2, ex, ey - 2, 3, 2, R.dark); c.fillStyle = R.dark; c.beginPath(); c.roundRect(ex - 5.4, ey - 2, 10.8, 4, 2); c.fill();
+  }
+  // 胴
+  c.fillStyle = R.body; c.beginPath(); c.roundRect(-10, shY, 20, 19, 5); c.fill();
+  { c.fillStyle = '#eaf1fa'; c.beginPath(); c.roundRect(-5.5, -30, 11, 9, 2); c.fill(); poly(c, [[0, -29], [1.6, -26], [4.4, -26], [2.2, -24], [3, -21.6], [0, -23.2], [-3, -21.6], [-2.2, -24], [-4.4, -26], [-1.6, -26]], '#ffd84a'); }
+  // 腕
+  for (const s of [-1, 1]) {
+    const a = P.a, L = 13, sx = s * 9.5, sy = shY + 3;
+    const ex = sx + s * Math.sin(a) * L, ey = sy + Math.cos(a) * L;
+    limb(c, sx, sy, ex, ey, 5, R.metal); ell(c, sx, sy, 3.6, 3.6, R.dark);
+    ell(c, ex, ey, 3.7, 3.7, R.dark);
+  }
+  // 頭
+  {
+    for (const s of [-1, 1]) ell(c, s * 14.6, headY, 2.6, 3.4, R.glow);
+    c.fillStyle = R.head; c.beginPath(); c.roundRect(-14, headY - 12, 28, 24, 6); c.fill(); c.strokeStyle = '#9aa8ba'; c.lineWidth = 1.2; c.stroke();
+    limb(c, 0, headY - 12, 0, headY - 18, 1.8, R.dark); ell(c, 0, headY - 19, 2.4, 2.4, '#e8523a');
+    for (const s of [-1, 1]) {
+      ell(c, s * 6.2 + fx * 0.6, headY - 2 + fy * 0.6, P.eyes === 'wide' ? 5 : 4.4, P.eyes === 'wide' ? 5 : 4.4, '#fff'); c.strokeStyle = '#56657a'; c.lineWidth = 1; c.beginPath(); c.arc(s * 6.2 + fx * 0.6, headY - 2 + fy * 0.6, P.eyes === 'wide' ? 5 : 4.4, 0, Math.PI * 2); c.stroke();
+      if (P.eyes === 'happy') { c.strokeStyle = '#1a2440'; c.lineWidth = 1.7; c.beginPath(); c.arc(s * 6.2 + fx * 0.6, headY - 1, 2.6, Math.PI * 1.1, Math.PI * 1.9); c.stroke(); }
+      else ell(c, s * 6.2 + fx * 0.6 + gx * 1.3, headY - 2 + fy * 0.6 + gy * 1.1, 2.3, 2.5, '#1a2440');
+    }
+    c.strokeStyle = '#56657a'; c.lineWidth = 1.3; c.lineCap = 'round';
+    if (P.mouth === 'o') ell(c, 0, headY + 7.4, 2.2, 2.6, '#56657a'); else for (const dx of [-3, 0, 3]) { c.beginPath(); c.moveTo(dx, headY + 5.6); c.lineTo(dx, headY + 8.6); c.stroke(); }
+  }
+  c.restore();
+}
+
+// ---- コードで描くスキン ----
+// 各キャラの描き方。draw(c, { x, y, pose, tilt, gaze, outline }): 足元が (x, y)。
+const PAINTERS = {
+  traveler: (c, o) => drawChar(c, { k: 0.94, ...o, d: 2, v: 0 }),
+  ninja: (c, o) => drawChar(c, { k: 0.94, ...o, d: 4, v: 0 }),
+  princess: (c, o) => drawPrincess(c, { k: 0.94, ...o }),
+  robot: (c, o) => drawRobot(c, { k: 0.94, ...o }),
+};
+const skins = {};
+export function skinOf(i) {
+  const id = CHARACTERS[i].id;
+  return (skins[id] ||= {
+    draw(c, o) {
+      c.save();
+      if (o.outline) { c.shadowColor = 'rgba(255,255,255,0.85)'; c.shadowBlur = 2.5; }
+      PAINTERS[id](c, o);
+      c.restore();
+    },
+  });
+}
+
+// who='player'|'rival'、i=キャラ番号。自分の絵(CUSTOM)があれば、そちらを優先する
+export function getSkin(who, i) {
+  return CUSTOM[who] || skinOf(i);
+}
+
+// 選ぶ画面のカード用: 顔と上半身が見える位置に描く(足元は、カードの下の外)
+export function drawPortrait(c, i, x, y, k) {
+  PAINTERS[CHARACTERS[i].id](c, { x, y, pose: 'stand', tilt: 0, gaze: null, k });
 }
 
 // ---- 姿の決め方(立ち・上昇・落下・着地) ----

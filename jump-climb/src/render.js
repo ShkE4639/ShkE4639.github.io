@@ -5,7 +5,7 @@ import { WORLD, STEP } from './config.js';
 import { elapsedSeconds, isActive, INTERFERE, ORB, skillActive, windNow, WIND, SHURIKEN } from './sim.js';
 import { blockX } from './stage.js';
 import { LESSONS } from './lessons.js';
-import { getSkin, poseOf, tiltOf, gazeOf } from './characters.js';
+import { getSkin, poseOf, tiltOf, gazeOf, drawPortrait, CHARACTERS, RANDOM_CHOICE, SKILL_NAME, charName } from './characters.js';
 import { OPPONENTS } from './config.js';
 
 const W = WORLD.width;
@@ -35,12 +35,14 @@ function tiltLabel(tilt) {
 // タイトル画面のスタートボタン(論理座標)。main.js がタップ判定に使う。
 // ボタンの位置(論理座標)。main.js がタップ判定に使う。
 export const BUTTONS = {
-  practice: { x: W / 2 - 100, y: 392, w: 200, h: 56 },   // タイトル: 練習
-  start:    { x: W / 2 - 100, y: 466, w: 200, h: 56 },   // タイトル: スタート
+  practice: { x: W / 2 - 100, y: 368, w: 200, h: 56 },   // タイトル: 練習
+  start:    { x: W / 2 - 100, y: 436, w: 200, h: 56 },   // タイトル: スタート
   next:     { x: W / 2 - 100, y: 520, w: 200, h: 56 },   // 説明画面: 次へ
   skip:     { x: W / 2 - 80,  y: 590, w: 160, h: 30 },   // 説明画面: とばす
-  opponent: { x: W / 2 - 100, y: 534, w: 200, h: 36 },   // タイトル: モードの切り替え
-  stage:    { x: W / 2 - 100, y: 576, w: 200, h: 32 },   // タイトル: タイムアタックのステージ切り替え
+  opponent: { x: W / 2 - 100, y: 502, w: 200, h: 34 },   // タイトル: モードの切り替え
+  stage:    { x: W / 2 - 100, y: 542, w: 200, h: 30 },   // タイトル: タイムアタックのステージ切り替え
+  chara:    { x: W / 2 - 100, y: 580, w: 200, h: 34 },   // タイトル: キャラを選ぶ画面へ
+  selectDone: { x: W / 2 - 90, y: 552, w: 180, h: 44 },  // キャラ選択: 決定
   toStart:  { x: W / 2 - 100, y: 456, w: 200, h: 50 },   // 練習クリア後: 本番へ
   toMenu:   { x: W / 2 - 100, y: 516, w: 200, h: 44 },   // 練習クリア後: 練習メニューへ
   menuBasic:  { x: W / 2 - 110, y: 190, w: 220, h: 58 },  // 練習メニュー: 基本の操作
@@ -49,6 +51,12 @@ export const BUTTONS = {
   menuFree:   { x: W / 2 - 100, y: 426, w: 200, h: 40 },  // 練習メニュー: 自由に練習
   menuBack:   { x: W / 2 - 80,  y: 490, w: 160, h: 36 },  // 練習メニュー: もどる
 };
+
+// キャラ選択のカード(row 0=じぶん 1=あいて、i=左から何番目か)
+const CARD = { w: 62, h: 96, gap: 8, x0: 9, y: [92, 256] };
+export function cardRect(row, i) {
+  return { x: CARD.x0 + i * (CARD.w + CARD.gap), y: CARD.y[row], w: CARD.w, h: CARD.h };
+}
 
 export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -341,7 +349,7 @@ export function createRenderer(canvas) {
     rival:  { label: 'ライバル', fill: 'rgba(255,150,190,0.34)', line: 'rgba(255,150,190,0.85)', text: 'rgba(255,170,200,0.95)' },
   };
   let curP = null;   // いま描いているステージの設定(体の傾きに使う)
-  let looks = { me: 0, rival: 0 }; // 男の子・女の子・動物耳の選択(見た目だけ)
+  let chars = { me: 0, rival: 1 }; // 使うキャラの番号(自分・相手)
   function drawOther(o, alpha) {
     const sh = o.s;
     const st = OTHER_STYLE[o.kind];
@@ -360,8 +368,8 @@ export function createRenderer(canvas) {
     const now = performance.now();
     const isShadow = o.kind === 'shadow';
     ctx.globalAlpha = isShadow ? 0.42 : 0.92;
-    getSkin(isShadow ? 'player' : 'rival').draw(ctx, {
-      x: hx, y, pose: poseOf(sh, now), tilt: tiltOf(sh, curP), gaze: gazeOf(sh, curP), look: isShadow ? looks.me : looks.rival, outline: !isShadow,
+    getSkin(isShadow ? 'player' : 'rival', isShadow ? chars.me : chars.rival).draw(ctx, {
+      x: hx, y, pose: poseOf(sh, now), tilt: tiltOf(sh, curP), gaze: gazeOf(sh, curP), outline: !isShadow,
     });
     ctx.globalAlpha = 1;
     if (isShadow) {
@@ -490,7 +498,7 @@ export function createRenderer(canvas) {
     ctx.beginPath(); ctx.ellipse(px, sy(py) + 1, 22, 6, 0, 0, Math.PI * 2); ctx.fill();
     if (isActive(state, 'pass')) ctx.globalAlpha = 0.55;     // すり抜け中は半透明
     if (state.step < state.hitCool && Math.floor(state.step / 4) % 2 === 0) ctx.globalAlpha = 0.4; // 手裏剣に当たった直後は点滅
-    getSkin('player').draw(ctx, { x: px, y: sy(py), pose: poseOf(state, performance.now()), tilt: tiltOf(state, p), gaze: gazeOf(state, p), look: looks.me });
+    getSkin('player', chars.me).draw(ctx, { x: px, y: sy(py), pose: poseOf(state, performance.now()), tilt: tiltOf(state, p), gaze: gazeOf(state, p) });
     ctx.globalAlpha = 1;
     drawEffectLook(state, px, sy(py), 1, false);                  // 高く跳べる=黄色い枠 / ジャンプが低い=赤い点線の枠
 
@@ -776,7 +784,7 @@ export function createRenderer(canvas) {
   }
 
   // タイトル画面: 後ろで自動プレイのデモが動く。初めて(practiced=false)は「練習」を、2回目以降は「スタート」を目立たせる。
-  function drawTitle(practiced, opponent, stage) {
+  function drawTitle(practiced, opponent, stage, me, rival) {
     ctx.fillStyle = 'rgba(8,10,20,0.42)';
     ctx.fillRect(0, 0, W, H);
     text('JUMP CLIMB', W / 2, 120, 36, '#fff', 'center', true);
@@ -785,7 +793,40 @@ export function createRenderer(canvas) {
     drawButton(BUTTONS.start, 'スタート', practiced);
     drawSmallButton(BUTTONS.opponent, `モード: ${OPPONENTS[opponent].short}  ▶`);
     if (opponent <= 1) drawSmallButton(BUTTONS.stage, `ステージ: ${stage ? '赤ブロックあり' : '障害物なし'}  ▶`);
+    drawSmallButton(BUTTONS.chara, `キャラ: ${CHARACTERS[me].name} vs ${rival === RANDOM_CHOICE ? '？' : CHARACTERS[rival].name}  ▶`);
     if (!practiced) text('はじめての方は「練習」から', W / 2, 178, 14, '#ffd54a', 'center', true);
+  }
+
+  // キャラ選択: 四角い枠に、顔と上半身が見える。自分(上の段)と相手(下の段。右端の「？」はランダム)を選ぶ。
+  function drawSelect(me, rival) {
+    ctx.fillStyle = 'rgba(8,10,20,0.78)';
+    ctx.fillRect(0, 0, W, H);
+    text('キャラをえらぶ', W / 2, 52, 24, '#fff', 'center', true);
+    const row = (label, r, sel, withRandom) => {
+      text(label, 12, CARD.y[r] - 12, 14, '#ffd54a', 'left', true);
+      const n = withRandom ? CHARACTERS.length + 1 : CHARACTERS.length;
+      for (let i = 0; i < n; i++) {
+        const b = cardRect(r, i), on = i === sel, q = i === RANDOM_CHOICE;
+        ctx.save();
+        ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, 8); ctx.clip();
+        const g = ctx.createLinearGradient(0, b.y, 0, b.y + b.h);
+        g.addColorStop(0, q ? '#2a3358' : '#34406e'); g.addColorStop(1, '#1c2442');
+        ctx.fillStyle = g; ctx.fillRect(b.x, b.y, b.w, b.h);
+        if (q) text('?', b.x + b.w / 2, b.y + 62, 42, '#8f9cc8', 'center');
+        else drawPortrait(ctx, i, b.x + b.w / 2, b.y + b.h + 2, 1.5);
+        ctx.restore();
+        ctx.lineWidth = on ? 3 : 1.5; ctx.strokeStyle = on ? '#ffd54a' : '#56658f';
+        ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, 8); ctx.stroke();
+        text(q ? 'ランダム' : CHARACTERS[i].name, b.x + b.w / 2, b.y + b.h + 16, 11, on ? '#ffd54a' : '#cfd6e8', 'center');
+      }
+    };
+    row('じぶん', 0, me, false);
+    row('あいて', 1, rival, true);
+    const skill = (i) => (i === RANDOM_CHOICE ? '毎回ランダム' : `必殺技「${SKILL_NAME[CHARACTERS[i].skill]}」`);
+    text(`じぶん: ${charName(me)}  ${skill(me)}`, W / 2, 440, 13, '#cfd6e8', 'center');
+    text(`あいて: ${charName(rival)}  ${skill(rival)}`, W / 2, 462, 13, '#cfd6e8', 'center');
+    text('※ 必殺技は、バトルのときだけ使う(お姫様・ロボットは仮)', W / 2, 492, 11, '#8f9cc8', 'center');
+    drawButton(BUTTONS.selectDone, '決定', true);
   }
 
   // 練習メニュー: 見たい説明を選ぶ。後ろでは、基本のデモが動く。
@@ -851,8 +892,8 @@ export function createRenderer(canvas) {
   }
 
   // 1フレーム描く。alpha = 「次のステップまでどれだけ進んだか」(0〜1)で、動きを滑らかにする。
-  function draw({ state, p, alpha, frameDt, result, showZones, showMarkers, showWind, overlay = null, assist = null, other = null, stageHint = null, minimap = false, notice = null, clash = null, camFocus = null, looks: looksIn = { me: 0, rival: 0 } }) {
-    looks = looksIn;
+  function draw({ state, p, alpha, frameDt, result, showZones, showMarkers, showWind, overlay = null, assist = null, other = null, stageHint = null, minimap = false, notice = null, clash = null, camFocus = null, chars: charsIn = { me: 0, rival: 1 } }) {
+    chars = charsIn;
     curP = p;
     const py = state.prevY + (state.y - state.prevY) * alpha;
     const px = state.prevX + (state.x - state.prevX) * alpha;
@@ -880,7 +921,8 @@ export function createRenderer(canvas) {
     drawRejects();
     drawAssist(assist, state, p, overlay === null);
     if (overlay) {
-      if (overlay.type === 'title') drawTitle(overlay.practiced, overlay.opponent, overlay.stage);
+      if (overlay.type === 'title') drawTitle(overlay.practiced, overlay.opponent, overlay.stage, overlay.me, overlay.rival);
+      else if (overlay.type === 'select') drawSelect(overlay.me, overlay.rival);
       else if (overlay.type === 'menu') drawMenu(overlay.practiced);
       else drawTutorial(overlay.lesson, overlay.step);
       return;
